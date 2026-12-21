@@ -17,15 +17,24 @@
     <nav>
       <input id="search" class="box search" type="text" placeholder="buscar  /" autocomplete="off" spellcheck="false" aria-label="buscar">
       <button id="btn-fav" class="box" title="mostrar só favoritos">★</button>
-      <button id="btn-files" class="box">+ músicas</button>
+      <button id="btn-files" class="box" title="adicionar arquivos de áudio">+ músicas</button>
+      <button id="btn-folder" class="box" title="uma pasta vira um álbum">+ pasta</button>
       <button id="btn-stream" class="box">+ stream</button>
+      <button id="btn-playlist" class="box">+ playlist</button>
     </nav>
   </header>
 
+  <div class="toolbar">
+    <div id="tabs" class="tabs" role="tablist"></div>
+    <button id="btn-sort" class="mini" title="mudar a ordenação">ordem: manual</button>
+  </div>
+
   <main>
     <div id="grid" class="grid"></div>
+    <section id="view" class="view" hidden></section>
     <div id="empty" class="empty" hidden>
       <p>arraste músicas ou pastas para cá<span class="caret">_</span></p>
+      <p class="sub">uma pasta vira um álbum, com capa e faixas na ordem certa</p>
       <p class="sub">solte uma imagem em cima de um item para colocar a capa</p>
     </div>
     <div id="noresult" class="empty" hidden>
@@ -36,20 +45,37 @@
   <footer class="hints">
     <span><kbd>espaço</kbd> play/pause</span>
     <span><kbd>←</kbd> <kbd>→</kbd> anterior/próxima</span>
+    <span><kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd> ±10s</span>
+    <span><kbd>0</kbd>-<kbd>9</kbd> pular para %</span>
     <span><kbd>↑</kbd> <kbd>↓</kbd> volume</span>
+    <span><kbd>m</kbd> mudo</span>
     <span><kbd>/</kbd> buscar</span>
     <span><kbd>f</kbd> favorito</span>
     <span><kbd>s</kbd> aleatório</span>
     <span><kbd>r</kbd> repetir</span>
-    <span>duplo clique no nome renomeia</span>
+    <span><kbd>q</kbd> fila</span>
+    <span><kbd>g</kbd> ir ao álbum</span>
+    <span><kbd>esc</kbd> voltar</span>
   </footer>
 
   <div id="drop" class="drop"><span>solte aqui</span></div>
   <div id="toast" class="toast" hidden></div>
 
+  <aside id="queue" class="queue" hidden>
+    <div class="q-head">
+      <span>fila</span>
+      <span class="q-actions">
+        <button id="q-save" class="mini" title="salvar como playlist">salvar</button>
+        <button id="q-clear" class="mini" title="limpar a seguir">limpar</button>
+        <button id="q-close" class="mini" title="fechar (q)">×</button>
+      </span>
+    </div>
+    <div id="q-body" class="q-body"></div>
+  </aside>
+
   <div id="player" class="player" hidden>
     <input id="p-seek" class="line-range seek" type="range" min="0" max="1000" step="1" value="0" aria-label="posição">
-    <div class="p-info">
+    <div id="p-info" class="p-info">
       <div id="p-cover" class="p-cover"></div>
       <div class="p-text">
         <div id="p-name" class="p-name"></div>
@@ -63,6 +89,7 @@
       <span id="p-time" class="p-time">0:00 / 0:00</span>
     </div>
     <div class="p-vol">
+      <button id="p-queue" class="mini" title="fila (q)">fila</button>
       <button id="p-shuffle" class="mini" title="aleatório (s)">shuffle</button>
       <button id="p-repeat" class="mini" title="repetir (r)">repeat: off</button>
       <button id="p-speed" class="mini" title="velocidade">1x</button>
@@ -84,6 +111,29 @@
       <div class="dlg-btns">
         <button type="button" id="f-cancel" class="box">cancelar</button>
         <button type="submit" class="box primary">salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-name">
+    <form method="dialog">
+      <h2 id="n-title">nome</h2>
+      <label>
+        <input id="n-input" type="text" required maxlength="80" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="dlg-btns">
+        <button type="button" id="n-cancel" class="box">cancelar</button>
+        <button type="submit" value="ok" class="box primary">salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-pick">
+    <form method="dialog">
+      <h2>adicionar à playlist</h2>
+      <div id="pk-list" class="pk-list"></div>
+      <div class="dlg-btns">
+        <button type="button" id="pk-cancel" class="box">cancelar</button>
       </div>
     </form>
   </dialog>

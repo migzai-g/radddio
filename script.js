@@ -1,18 +1,42 @@
 (() => {
+  "use strict";
+
   const VOL_KEY = "radddio-vol";
   const STATE_KEY = "radddio-state";
   const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
   const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
   const SLEEPS = [0, 15, 30, 60];
   const REPEATS = ["off", "all", "one"];
+  const TABS = [
+    ["all", "todos"],
+    ["album", "álbuns"],
+    ["playlist", "playlists"],
+    ["file", "faixas"],
+    ["stream", "streams"],
+    ["recent", "recentes"],
+  ];
+  const SORTS = [
+    ["manual", "manual"],
+    ["name", "a-z"],
+    ["added", "novos"],
+    ["plays", "mais tocados"],
+  ];
 
   const $ = (id) => document.getElementById(id);
   const grid = $("grid");
   const audio = new Audio();
   audio.preload = "metadata";
 
+  /* ---------- estado ---------- */
   let items = [];
-  let currentId = null;
+  let P = new Map();        // pid -> faixa tocável (faixa de álbum, faixa solta ou stream)
+  let order = [];           // todos os pids, na ordem da biblioteca
+  let currentId = null;     // pid tocando
+  let ctx = [];             // lista em que a reprodução anda (álbum, playlist ou biblioteca)
+  let ctxOwner = null;      // id do álbum/playlist dono do contexto (null = biblioteca)
+  let ctxCursor = null;     // última faixa do contexto tocada
+  let upNext = [];          // fila "a seguir", tem prioridade sobre o contexto
+  let view = null;          // id do álbum/playlist aberto
   let query = "";
   let onlyFav = false;
   let history = [];
@@ -20,25 +44,53 @@
   let lastSave = 0;
   let sleepTimer = null;
   let sleepIdx = 0;
+  let counted = false;
+  let statusText = "";
+  let statusErr = false;
 
   function readState() {
     try { return JSON.parse(localStorage.getItem(STATE_KEY)) || {}; } catch { return {}; }
   }
   const state = Object.assign(
-    { shuffle: false, repeat: "off", speed: 1, lastId: null, lastTime: 0 },
+    { shuffle: false, repeat: "off", speed: 1, lastId: null, lastTime: 0, lastOwner: null, tab: "all", sort: "manual", upNext: [] },
     readState()
   );
-  const saveState = () => localStorage.setItem(STATE_KEY, JSON.stringify(state));
+  if (!TABS.some(([k]) => k === state.tab)) state.tab = "all";
+  if (!SORTS.some(([k]) => k === state.sort)) state.sort = "manual";
+  if (!Array.isArray(state.upNext)) state.upNext = [];
+  const saveState = () => {
+    state.upNext = upNext;
+    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+  };
 
+  /* ---------- utilidades ---------- */
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const fileUrl = (p) => "file://" + p.split("/").map(encodeURIComponent).join("/");
   const find = (id) => items.find((x) => x.id === id);
+  const cur = () => P.get(currentId) || null;
   const persist = () => window.api.save(items);
-  const isStream = (it) => !!it && it.kind === "stream";
-  const norm = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const filtering = () => !!query || onlyFav;
-  const visibleItems = () =>
-    items.filter((it) => (!onlyFav || it.fav) && (!query || norm(it.name).includes(query)));
+  let persistTimer = null;
+  const persistSoon = () => {
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => { persistTimer = null; persist(); }, 2500);
+  };
+  const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  function h(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function hbtn(label, title, fn, cls) {
+    const b = h("button", cls || "", label);
+    b.type = "button";
+    if (title) b.title = title;
+    b.addEventListener("click", (e) => { e.stopPropagation(); fn(e); });
+    return b;
+  }
 
   function toast(msg) {
     const t = $("toast");
@@ -51,35 +103,232 @@
   function fmt(s) {
     if (!isFinite(s)) return "0:00";
     s = Math.floor(s);
-    const h = Math.floor(s / 3600);
+    const hr = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     const sec = String(s % 60).padStart(2, "0");
-    return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+    return hr ? `${hr}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+  }
+
+  function fmtLong(s) {
+    s = Math.round(s);
+    const hr = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return hr ? `${hr} h ${m} min` : `${Math.max(1, m)} min`;
   }
 
   const setFill = (input, pct) => input.style.setProperty("--p", pct + "%");
 
+  /* ---------- índice de faixas ---------- */
+  function rebuild() {
+    P = new Map();
+    order = [];
+    for (const it of items) {
+      if (it.kind === "album") {
+        it.tracks.forEach((t, i) => {
+          P.set(t.id, {
+            pid: t.id, item: it, rec: t, name: t.name, artist: t.artist || it.artist || "",
+            album: it.name, cover: it.cover, src: fileUrl(t.file), live: false, no: i + 1,
+          });
+          order.push(t.id);
+        });
+      } else if (it.kind === "file") {
+        P.set(it.id, {
+          pid: it.id, item: it, rec: it, name: it.name, artist: it.artist || "",
+          album: "", cover: it.cover, src: fileUrl(it.file), live: false, no: 0,
+        });
+        order.push(it.id);
+      } else if (it.kind === "stream") {
+        P.set(it.id, {
+          pid: it.id, item: it, rec: it, name: it.name, artist: "",
+          album: "", cover: it.cover, src: it.url, live: true, no: 0,
+        });
+        order.push(it.id);
+      }
+    }
+    // referências de playlists, fila e histórico que apontavam para faixas removidas
+    for (const it of items) if (it.kind === "playlist") it.refs = it.refs.filter((id) => P.has(id));
+    upNext = upNext.filter((id) => P.has(id));
+    history = history.filter((id) => P.has(id));
+    refreshCtx();
+  }
+
+  function refreshCtx() {
+    const owner = ctxOwner && find(ctxOwner);
+    if (owner) ctx = itemTracks(owner).map((p) => p.pid);
+    else { ctxOwner = null; ctx = order.slice(); }
+    if (!P.has(ctxCursor)) ctxCursor = ctx[0] || null;
+  }
+
+  function itemTracks(it) {
+    if (it.kind === "album") return it.tracks.map((t) => P.get(t.id)).filter(Boolean);
+    if (it.kind === "playlist") return it.refs.map((id) => P.get(id)).filter(Boolean);
+    const p = P.get(it.id);
+    return p ? [p] : [];
+  }
+
+  const hasTracks = (it) => it.kind === "album" || it.kind === "playlist";
+  const sumDur = (list) => list.reduce((a, p) => a + ((p.rec && p.rec.dur) || 0), 0);
+
+  function coverOf(it) {
+    if (it.cover) return it.cover;
+    if (it.kind === "playlist") {
+      for (const id of it.refs) {
+        const p = P.get(id);
+        if (p && p.cover) return p.cover;
+      }
+    }
+    return "";
+  }
+
+  function kindText(it) {
+    if (it.kind === "stream") return "stream ao vivo";
+    if (it.kind === "file") return (it.artist ? it.artist + " · " : "") + "faixa";
+    const n = itemTracks(it).length;
+    const base = plural(n, "faixa", "faixas");
+    if (it.kind === "album") return [it.artist, it.year, base].filter(Boolean).join(" · ");
+    return "playlist · " + base;
+  }
+
+  const isFav = (it) => !!it.fav || (it.kind === "album" && it.tracks.some((t) => t.fav));
+  const itemPlays = (it) => (it.kind === "album" ? it.tracks.reduce((a, t) => a + (t.plays || 0), 0) : it.plays || 0);
+
+  function searchText(it) {
+    const parts = [it.name, it.artist, it.year];
+    if (it.kind === "album") it.tracks.forEach((t) => parts.push(t.name, t.artist));
+    if (it.kind === "playlist") itemTracks(it).forEach((p) => parts.push(p.name, p.artist));
+    return norm(parts.filter(Boolean).join(" "));
+  }
+
+  function isActiveItem(it) {
+    const c = cur();
+    if (!c) return false;
+    if (it.kind === "playlist") return ctxOwner === it.id;
+    return c.item.id === it.id;
+  }
+
+  const filtering = () => !!query || onlyFav || state.tab !== "all" || state.sort !== "manual";
+
+  function visibleItems() {
+    const list = items.filter((it) => {
+      if (state.tab === "recent") { if (!it.last) return false; }
+      else if (state.tab !== "all" && it.kind !== state.tab) return false;
+      if (onlyFav && !isFav(it)) return false;
+      if (query && !searchText(it).includes(query)) return false;
+      return true;
+    });
+    if (state.tab === "recent") list.sort((a, b) => (b.last || 0) - (a.last || 0));
+    else if (state.sort === "name") list.sort((a, b) => a.name.localeCompare(b.name, "pt", { numeric: true, sensitivity: "base" }));
+    else if (state.sort === "added") list.sort((a, b) => (b.added || 0) - (a.added || 0));
+    else if (state.sort === "plays") list.sort((a, b) => itemPlays(b) - itemPlays(a));
+    return list;
+  }
+
+  /* ---------- diálogos ---------- */
+  function askName(title, value = "", placeholder = "") {
+    return new Promise((resolve) => {
+      const d = $("dlg-name");
+      const inp = $("n-input");
+      $("n-title").textContent = title;
+      inp.value = value;
+      inp.placeholder = placeholder;
+      d.returnValue = "";
+      const finish = () => {
+        d.removeEventListener("close", finish);
+        const v = inp.value.trim();
+        resolve(d.returnValue === "ok" && v ? v : null);
+      };
+      d.addEventListener("close", finish);
+      d.showModal();
+      inp.focus();
+      inp.select();
+    });
+  }
+  $("n-cancel").addEventListener("click", () => $("dlg-name").close("cancel"));
+
+  function askPlaylist() {
+    return new Promise((resolve) => {
+      const d = $("dlg-pick");
+      const box = $("pk-list");
+      box.innerHTML = "";
+      d.returnValue = "";
+      const mk = (label, val, cls) => {
+        const b = h("button", "box pk " + (cls || ""), label);
+        b.type = "button";
+        b.addEventListener("click", () => d.close(val));
+        box.appendChild(b);
+      };
+      mk("+ nova playlist", "__new", "primary");
+      items.filter((x) => x.kind === "playlist").forEach((pl) => mk(pl.name, pl.id));
+      const finish = () => {
+        d.removeEventListener("close", finish);
+        resolve(d.returnValue || null);
+      };
+      d.addEventListener("close", finish);
+      d.showModal();
+    });
+  }
+  $("pk-cancel").addEventListener("click", () => $("dlg-pick").close(""));
+
   /* ---------- render ---------- */
   function coverNode(it) {
-    const el = document.createElement("div");
-    el.className = "cover";
-    if (it.cover) {
-      const img = document.createElement("img");
-      img.src = fileUrl(it.cover);
+    const el = h("div", "cover");
+    const c = coverOf(it);
+    if (c) {
+      const img = h("img");
+      img.src = fileUrl(c);
       img.alt = "";
       img.draggable = false;
       el.appendChild(img);
     } else {
-      const l = document.createElement("span");
-      l.className = "letter";
-      l.textContent = (it.name || "?").trim().slice(0, 2).toLowerCase();
-      el.appendChild(l);
+      el.appendChild(h("span", "letter", (it.name || "?").trim().slice(0, 2).toLowerCase()));
     }
     return el;
   }
 
+  function paintTabs() {
+    const box = $("tabs");
+    box.innerHTML = "";
+    for (const [key, label] of TABS) {
+      const n = key === "all" ? items.length : key === "recent" ? items.filter((x) => x.last).length : items.filter((x) => x.kind === key).length;
+      const b = h("button", state.tab === key ? "on" : "", label);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      if (n) b.appendChild(h("span", "n", String(n)));
+      b.addEventListener("click", () => setTab(key));
+      box.appendChild(b);
+    }
+    const s = SORTS.find(([k]) => k === state.sort);
+    $("btn-sort").textContent = "ordem: " + s[1];
+    $("btn-sort").classList.toggle("on", state.sort !== "manual");
+    $("btn-sort").hidden = state.tab === "recent";
+  }
+
+  function setTab(key) {
+    state.tab = key;
+    saveState();
+    if (view) view = null;
+    render();
+  }
+
   function render() {
+    const showView = !!view && !!find(view);
+    if (!showView) view = null;
+    grid.hidden = showView;
+    $("view").hidden = !showView;
+    $("tabs").parentElement.hidden = false;
+    if (showView) {
+      $("empty").hidden = true;
+      $("noresult").hidden = true;
+      renderView();
+    } else {
+      renderGrid();
+    }
+    if (!$("queue").hidden) renderQueue();
+  }
+
+  function renderGrid() {
     grid.innerHTML = "";
+    paintTabs();
     const vis = visibleItems();
     const f = filtering();
     $("empty").hidden = items.length > 0;
@@ -88,76 +337,220 @@
       ? ""
       : f
         ? `${vis.length} de ${items.length}`
-        : `${items.length} ${items.length === 1 ? "item" : "itens"}`;
+        : plural(items.length, "item", "itens");
 
     vis.forEach((it) => {
-      const active = it.id === currentId;
-      const card = document.createElement("div");
-      card.className = "card" + (active ? " active" : "");
-      card.draggable = !f; // reordenar só sem filtro, para não bagunçar a ordem
+      const active = isActiveItem(it);
+      const card = h("div", `card ${it.kind}` + (active ? " active" : ""));
+      card.draggable = !f; // reordenar só sem filtro nem ordenação, para não bagunçar a ordem
       card.tabIndex = 0;
       card.dataset.id = it.id;
 
+      const container = hasTracks(it);
+      const playing = active && !audio.paused;
       const cover = coverNode(it);
-      const glyph = document.createElement("div");
-      glyph.className = "glyph";
-      glyph.textContent = active && !audio.paused ? "❚❚" : "▶";
+      const glyph = h("div", "glyph", container ? "›" : playing ? "❚❚" : "▶");
       cover.appendChild(glyph);
       cover.addEventListener("click", (e) => {
-        if (e.target.closest(".tile-actions")) return;
-        active ? toggle() : playItem(it.id);
+        if (e.target.closest(".tile-actions, .playbtn")) return;
+        if (container) openView(it.id);
+        else active ? toggle() : playContext(order, it.id, null);
       });
 
-      const actions = document.createElement("div");
-      actions.className = "tile-actions";
-      const fav = document.createElement("button");
-      fav.className = "fav" + (it.fav ? " on" : "");
-      fav.textContent = it.fav ? "★" : "☆";
-      fav.title = "favorito";
-      fav.addEventListener("click", (e) => { e.stopPropagation(); toggleFav(it.id); });
-      const cov = document.createElement("button");
-      cov.textContent = "capa";
-      cov.addEventListener("click", (e) => { e.stopPropagation(); chooseCover(it.id); });
-      const del = document.createElement("button");
-      del.className = "del";
-      del.textContent = "remover";
-      del.addEventListener("click", (e) => { e.stopPropagation(); remove(it.id); });
-      actions.append(fav, cov, del);
+      const actions = h("div", "tile-actions");
+      actions.append(
+        hbtn(it.fav ? "★" : "☆", "favorito", () => toggleFavItem(it), "fav" + (it.fav ? " on" : "")),
+        hbtn("fila", "tocar a seguir", () => enqueue(itemTracks(it).map((p) => p.pid))),
+      );
+      if (it.kind !== "playlist") {
+        actions.append(hbtn("+pl", "adicionar a uma playlist", () => addToPlaylist(itemTracks(it).map((p) => p.pid))));
+      }
+      actions.append(
+        hbtn("capa", "escolher capa", () => chooseCover(it)),
+        hbtn("remover", "remover", () => remove(it.id), "del"),
+      );
       cover.appendChild(actions);
+      if (container) {
+        cover.appendChild(hbtn(playing ? "❚❚" : "▶", "tocar", () => (active ? toggle() : playOwner(it)), "playbtn"));
+      }
 
-      const caption = document.createElement("div");
-      caption.className = "caption";
-      const name = document.createElement("div");
-      name.className = "name";
-      name.textContent = it.name;
+      const caption = h("div", "caption");
+      const name = h("div", "name", it.name);
       name.title = "duplo clique para renomear";
       name.addEventListener("dblclick", (e) => {
         e.stopPropagation();
         startRename(name, it);
       });
-      const kind = document.createElement("div");
-      kind.className = "kind";
+      const kind = h("div", "kind");
       const mark = active ? (audio.paused ? "❚❚ " : "● ") : "";
-      kind.textContent = mark + (it.fav ? "★ " : "") + (isStream(it) ? "stream ao vivo" : "arquivo");
+      kind.textContent = mark + (it.fav ? "★ " : "") + kindText(it);
       caption.append(name, kind);
 
       card.append(cover, caption);
       card.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && e.target === card) active ? toggle() : playItem(it.id);
+        if (e.key !== "Enter" || e.target !== card) return;
+        if (container) openView(it.id);
+        else active ? toggle() : playContext(order, it.id, null);
       });
       grid.appendChild(card);
     });
   }
 
-  function toggleFav(id) {
-    const it = find(id);
-    if (!it) return;
+  /* ---------- vista de álbum / playlist ---------- */
+  function openView(id) {
+    view = id;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function closeView() {
+    view = null;
+    render();
+  }
+
+  function renderView() {
+    const it = find(view);
+    const box = $("view");
+    box.innerHTML = "";
+    paintTabs();
+    const list = itemTracks(it);
+    $("count").textContent = "";
+
+    box.appendChild(hbtn("‹ biblioteca", "voltar (esc)", closeView, "box v-back"));
+
+    const head = h("div", "v-head");
+    const cv = h("div", "v-cover");
+    cv.dataset.id = it.id;
+    const c = coverOf(it);
+    if (c) {
+      const img = h("img");
+      img.src = fileUrl(c);
+      img.alt = "";
+      cv.appendChild(img);
+    } else {
+      cv.appendChild(h("span", "letter", it.name.trim().slice(0, 2).toLowerCase()));
+    }
+
+    const info = h("div", "v-info");
+    info.appendChild(h("div", "v-kind", it.kind === "album" ? "álbum" : "playlist"));
+    const name = h("div", "v-name", it.name);
+    name.title = "duplo clique para renomear";
+    name.addEventListener("dblclick", () => startRename(name, it));
+    const meta = [];
+    if (it.kind === "album" && it.artist) meta.push(it.artist);
+    if (it.kind === "album" && it.year) meta.push(it.year);
+    meta.push(plural(list.length, "faixa", "faixas"));
+    const total = sumDur(list);
+    if (total) meta.push(fmtLong(total));
+    info.append(name, h("div", "v-meta", meta.join(" · ")));
+
+    const active = isActiveItem(it);
+    const acts = h("div", "v-actions");
+    acts.append(
+      hbtn(active && !audio.paused ? "pause" : "tocar", "tocar tudo", () => (active ? toggle() : playOwner(it)), "box primary"),
+      hbtn("aleatório", "tocar embaralhado", () => playOwner(it, true), "box"),
+      hbtn("+ fila", "tocar a seguir", () => enqueue(list.map((p) => p.pid)), "box"),
+    );
+    if (it.kind === "album") acts.append(hbtn("+ faixas", "acrescentar faixas ao álbum", () => pickTracksInto(it), "box"));
+    acts.append(
+      hbtn("+ playlist", "adicionar tudo a uma playlist", () => addToPlaylist(list.map((p) => p.pid)), "box"),
+      hbtn("capa", "escolher capa", () => chooseCover(it), "box"),
+      hbtn("remover", "remover", () => remove(it.id), "box danger"),
+    );
+    info.appendChild(acts);
+    head.append(cv, info);
+    box.appendChild(head);
+
+    if (!list.length) {
+      box.appendChild(h("div", "v-empty", it.kind === "playlist"
+        ? "playlist vazia: use \"+pl\" em qualquer faixa ou álbum para adicionar"
+        : "álbum vazio"));
+      return;
+    }
+
+    const ol = h("div", "tracks");
+    const canReorder = true;
+    list.forEach((p, i) => {
+      const playingRow = p.pid === currentId;
+      const row = h("div", "trow" + (playingRow ? " active" : ""));
+      row.draggable = canReorder;
+      row.dataset.pid = p.pid;
+
+      const num = h("div", "t-num");
+      num.append(
+        h("span", "n", playingRow ? (audio.paused ? "❚❚" : "●") : String(i + 1)),
+        h("span", "g", playingRow && !audio.paused ? "❚❚" : "▶"),
+      );
+      num.addEventListener("click", () => playTrackIn(it, p.pid));
+
+      const main = h("div", "t-main");
+      const title = h("div", "t-title", p.name);
+      main.appendChild(title);
+      const sub = it.kind === "playlist"
+        ? [p.artist, p.album].filter(Boolean).join(" · ")
+        : p.artist && p.artist !== it.artist ? p.artist : "";
+      if (sub) main.appendChild(h("div", "t-sub", sub));
+
+      const dur = h("div", "t-dur", p.rec.dur ? fmt(p.rec.dur) : "");
+
+      const act = h("div", "t-actions");
+      act.append(
+        hbtn(p.rec.fav ? "★" : "☆", "favorito", () => toggleFavRec(p.rec), "fav" + (p.rec.fav ? " on" : "")),
+        hbtn("fila", "tocar a seguir", () => enqueue([p.pid])),
+        hbtn("+pl", "adicionar a uma playlist", () => addToPlaylist([p.pid])),
+      );
+      if (it.kind === "album") {
+        act.append(
+          hbtn("✎", "renomear", () => startRename(title, p.rec, p)),
+          hbtn("×", "apagar faixa", () => removeTrack(it, p.pid), "del"),
+        );
+      } else {
+        act.append(hbtn("×", "tirar da playlist", () => removeFromPlaylist(it, p.pid), "del"));
+      }
+
+      row.append(num, main, dur, act);
+      row.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button, [contenteditable='true']")) return;
+        playTrackIn(it, p.pid);
+      });
+      ol.appendChild(row);
+    });
+    box.appendChild(ol);
+  }
+
+  function playTrackIn(it, pid) {
+    if (pid === currentId && ctxOwner === it.id) return toggle();
+    playContext(itemTracks(it).map((p) => p.pid), pid, it.id);
+  }
+
+  function playOwner(it, shuffled = false) {
+    const list = itemTracks(it).map((p) => p.pid);
+    if (!list.length) return toast("nada para tocar");
+    if (shuffled) {
+      state.shuffle = true;
+      saveState();
+      paintModes();
+    }
+    const start = shuffled ? list[Math.floor(Math.random() * list.length)] : list[0];
+    playContext(list, start, it.id);
+  }
+
+  /* ---------- favoritos, renomear, capa ---------- */
+  function toggleFavItem(it) {
     it.fav = !it.fav;
     persist();
     render();
   }
 
-  function startRename(el, it) {
+  function toggleFavRec(rec) {
+    rec.fav = !rec.fav;
+    persist();
+    render();
+    updatePlayer();
+  }
+
+  // obj: item ou faixa de álbum; p: a faixa tocável correspondente (para atualizar o player)
+  function startRename(el, obj, p) {
     el.contentEditable = "true";
     el.focus();
     document.getSelection().selectAllChildren(el);
@@ -165,54 +558,89 @@
       el.contentEditable = "false";
       const v = el.textContent.trim();
       if (v) {
-        it.name = v.slice(0, 80);
+        obj.name = v.slice(0, 80);
         persist();
-        if (it.id === currentId) updatePlayer();
+        rebuild();
+        updatePlayer();
       }
       render();
     };
     el.addEventListener("blur", finish, { once: true });
     el.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); el.blur(); }
-      if (e.key === "Escape") { el.textContent = it.name; el.blur(); }
+      if (e.key === "Escape") { el.textContent = obj.name; el.blur(); }
       e.stopPropagation();
     });
   }
 
-  async function chooseCover(id) {
-    const it = find(id);
+  async function chooseCover(it) {
     const path = await window.api.pickCover();
     if (path) await applyCover(it, path);
   }
 
   async function applyCover(it, newPath) {
+    if (!it) return;
     if (it.cover) await window.api.deleteAsset(it.cover);
     it.cover = newPath;
+    rebuild();
     await persist();
     render();
-    if (it.id === currentId) updatePlayer();
+    updatePlayer();
   }
 
+  /* ---------- remover ---------- */
   async function remove(id) {
     const it = find(id);
     if (!it) return;
-    const msg = it.kind === "file"
-      ? `remover "${it.name}"? a cópia guardada pelo radddio será apagada (o arquivo original não é tocado).`
-      : `remover "${it.name}"?`;
+    let msg = `remover "${it.name}"?`;
+    if (it.kind === "file") msg = `remover "${it.name}"? a cópia guardada pelo radddio será apagada (o arquivo original não é tocado).`;
+    if (it.kind === "album") msg = `remover o álbum "${it.name}" e suas ${it.tracks.length} faixas? as cópias guardadas pelo radddio serão apagadas (os arquivos originais não são tocados).`;
+    if (it.kind === "playlist") msg = `apagar a playlist "${it.name}"? as faixas continuam na biblioteca.`;
     if (!confirm(msg)) return;
-    if (id === currentId) stop();
+
+    const pids = itemTracks(it).map((p) => p.pid);
+    if (it.kind !== "playlist" && (pids.includes(currentId) || (it.kind === "file" && id === currentId))) stop();
+    if (it.kind === "playlist" && ctxOwner === id) ctxOwner = null;
+
     if (it.file) await window.api.deleteAsset(it.file);
+    if (it.kind === "album") for (const t of it.tracks) await window.api.deleteAsset(t.file);
     if (it.cover) await window.api.deleteAsset(it.cover);
     items = items.filter((x) => x.id !== id);
-    history = history.filter((x) => x !== id);
+    if (view === id) view = null;
+    rebuild();
     await persist();
     render();
   }
 
-  /* ---------- busca e filtro ---------- */
+  async function removeTrack(album, pid) {
+    const t = album.tracks.find((x) => x.id === pid);
+    if (!t) return;
+    if (!confirm(`apagar a faixa "${t.name}"? a cópia guardada pelo radddio será apagada.`)) return;
+    if (pid === currentId) stop();
+    await window.api.deleteAsset(t.file);
+    album.tracks = album.tracks.filter((x) => x.id !== pid);
+    if (!album.tracks.length) {
+      if (album.cover) await window.api.deleteAsset(album.cover);
+      items = items.filter((x) => x.id !== album.id);
+      view = null;
+    }
+    rebuild();
+    await persist();
+    render();
+  }
+
+  function removeFromPlaylist(pl, pid) {
+    pl.refs = pl.refs.filter((x) => x !== pid);
+    rebuild();
+    persist();
+    render();
+  }
+
+  /* ---------- busca, abas, ordenação ---------- */
   const search = $("search");
   search.addEventListener("input", () => {
     query = norm(search.value.trim());
+    if (view) view = null;
     render();
   });
   search.addEventListener("keydown", (e) => {
@@ -226,6 +654,13 @@
   $("btn-fav").addEventListener("click", () => {
     onlyFav = !onlyFav;
     $("btn-fav").classList.toggle("on", onlyFav);
+    if (view) view = null;
+    render();
+  });
+  $("btn-sort").addEventListener("click", () => {
+    const i = SORTS.findIndex(([k]) => k === state.sort);
+    state.sort = SORTS[(i + 1) % SORTS.length][0];
+    saveState();
     render();
   });
 
@@ -233,12 +668,39 @@
   async function addNew(newItems) {
     if (!newItems.length) return;
     items.push(...newItems);
+    rebuild();
     await persist();
     render();
-    toast(`${newItems.length} ${newItems.length === 1 ? "adicionada" : "adicionadas"}`);
+    if (newItems.length === 1) {
+      const it = newItems[0];
+      toast(it.kind === "album" ? `álbum "${it.name}" · ${plural(it.tracks.length, "faixa", "faixas")}` : "adicionada");
+    } else {
+      const tracks = newItems.reduce((n, it) => n + (it.kind === "album" ? it.tracks.length : 1), 0);
+      toast(`${plural(newItems.length, "item adicionado", "itens adicionados")} · ${plural(tracks, "faixa", "faixas")}`);
+    }
+    probeDurations();
+  }
+
+  async function addTracksTo(album, tracks) {
+    if (!tracks.length) return;
+    album.tracks.push(...tracks);
+    album.tracks.forEach((t, i) => (t.no = i + 1));
+    rebuild();
+    await persist();
+    render();
+    toast(`${plural(tracks.length, "faixa adicionada", "faixas adicionadas")}`);
+    probeDurations();
+  }
+
+  async function pickTracksInto(album) {
+    await addTracksTo(album, await window.api.pickTracks());
   }
 
   $("btn-files").addEventListener("click", async () => addNew(await window.api.pickFiles()));
+  $("btn-folder").addEventListener("click", async () => addNew(await window.api.pickFolder()));
+  window.api.onProgress(({ done, total, label }) => {
+    if (total > 1) toast(`importando ${done}/${total}  ${label || ""}`.trim());
+  });
 
   const dlg = $("dlg");
   $("btn-stream").addEventListener("click", () => {
@@ -252,7 +714,125 @@
     const name = $("f-name").value.trim();
     const url = $("f-url").value.trim();
     if (!name || !url) return;
-    addNew([{ id: uid(), kind: "stream", name, url, cover: "" }]);
+    addNew([{ id: uid(), kind: "stream", name, url, cover: "", added: Date.now() }]);
+  });
+
+  /* ---------- playlists ---------- */
+  function newPlaylist(name, refs = []) {
+    return { id: uid(), kind: "playlist", name, cover: "", refs, added: Date.now() };
+  }
+
+  $("btn-playlist").addEventListener("click", async () => {
+    const name = await askName("nova playlist", "", "minha playlist");
+    if (!name) return;
+    const pl = newPlaylist(name);
+    items.push(pl);
+    rebuild();
+    await persist();
+    openView(pl.id);
+  });
+
+  async function addToPlaylist(pids) {
+    pids = pids.filter((id) => P.has(id));
+    if (!pids.length) return;
+    const r = await askPlaylist();
+    if (!r) return;
+    let pl;
+    if (r === "__new") {
+      const name = await askName("nova playlist", "", "minha playlist");
+      if (!name) return;
+      pl = newPlaylist(name);
+      items.push(pl);
+    } else {
+      pl = find(r);
+    }
+    if (!pl) return;
+    const have = new Set(pl.refs);
+    const add = pids.filter((id) => !have.has(id));
+    pl.refs.push(...add);
+    rebuild();
+    await persist();
+    render();
+    toast(add.length ? `${plural(add.length, "faixa", "faixas")} em "${pl.name}"` : `já estava em "${pl.name}"`);
+  }
+
+  /* ---------- fila ---------- */
+  function enqueue(pids) {
+    pids = pids.filter((id) => P.has(id));
+    if (!pids.length) return;
+    upNext.push(...pids);
+    saveState();
+    toast(`${plural(pids.length, "faixa", "faixas")} na fila`);
+    if (!$("queue").hidden) renderQueue();
+  }
+
+  function followingCtx() {
+    const list = ctx.filter((id) => P.has(id));
+    const i = list.indexOf(ctxCursor);
+    return i >= 0 ? list.slice(i + 1) : list;
+  }
+
+  function renderQueue() {
+    const body = $("q-body");
+    body.innerHTML = "";
+    const row = (p, cls, onClick, onRemove) => {
+      const r = h("div", "q-row " + (cls || ""));
+      const m = h("div", "q-main");
+      m.appendChild(h("div", "q-title", p.name));
+      const sub = [p.artist, p.album].filter(Boolean).join(" · ");
+      if (sub) m.appendChild(h("div", "q-sub", sub));
+      r.appendChild(m);
+      if (onRemove) r.appendChild(hbtn("×", "tirar da fila", onRemove));
+      r.addEventListener("click", onClick);
+      body.appendChild(r);
+    };
+
+    body.appendChild(h("div", "q-sec", "tocando agora"));
+    const now = cur();
+    if (now) row(now, "now", () => toggle());
+    else body.appendChild(h("div", "q-empty", "nada tocando"));
+
+    body.appendChild(h("div", "q-sec", upNext.length ? `a seguir · ${upNext.length}` : "a seguir"));
+    if (!upNext.length) body.appendChild(h("div", "q-empty", "vazio: use \"fila\" em uma faixa ou álbum"));
+    upNext.forEach((pid, i) => {
+      const p = P.get(pid);
+      if (!p) return;
+      row(p, "", () => { upNext.splice(i, 1); saveState(); playItem(pid, { fromQueue: true }); },
+        () => { upNext.splice(i, 1); saveState(); renderQueue(); });
+    });
+
+    const after = followingCtx();
+    const owner = ctxOwner && find(ctxOwner);
+    body.appendChild(h("div", "q-sec", `${owner ? "depois, em " + owner.name : "depois, na biblioteca"}${state.shuffle ? " (aleatório ligado)" : ""}`));
+    if (!after.length) body.appendChild(h("div", "q-empty", "fim da lista"));
+    after.slice(0, 60).forEach((pid) => {
+      const p = P.get(pid);
+      if (p) row(p, "", () => playItem(pid));
+    });
+    if (after.length > 60) body.appendChild(h("div", "q-empty", `... e mais ${after.length - 60}`));
+  }
+
+  function toggleQueue(force) {
+    const q = $("queue");
+    q.hidden = force === undefined ? !q.hidden : !force;
+    $("p-queue").classList.toggle("on", !q.hidden);
+    if (!q.hidden) renderQueue();
+  }
+
+  $("p-queue").addEventListener("click", () => toggleQueue());
+  $("q-close").addEventListener("click", () => toggleQueue(false));
+  $("q-clear").addEventListener("click", () => { upNext = []; saveState(); renderQueue(); });
+  $("q-save").addEventListener("click", async () => {
+    const now = cur();
+    const pids = [...(now ? [now.pid] : []), ...upNext, ...followingCtx()].filter((id, i, a) => P.has(id) && a.indexOf(id) === i);
+    if (!pids.length) return toast("nada para salvar");
+    const name = await askName("salvar fila como playlist", "", "minha playlist");
+    if (!name) return;
+    items.push(newPlaylist(name, pids.slice(0, 500)));
+    rebuild();
+    await persist();
+    render();
+    toast(`playlist "${name}" criada`);
   });
 
   /* ---------- arrastar: reordenar ---------- */
@@ -268,7 +848,7 @@
   });
 
   grid.addEventListener("dragover", (e) => {
-    if (!dragEl) return;
+    if (!dragEl || !dragEl.classList.contains("card")) return;
     e.preventDefault();
     const over = e.target.closest(".card");
     if (!over || over === dragEl) return;
@@ -281,28 +861,68 @@
     if (!dragEl) return;
     dragEl.classList.remove("dragging");
     dragEl = null;
-    const order = [...grid.querySelectorAll(".card")].map((c) => c.dataset.id);
-    items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    const ids = [...grid.querySelectorAll(".card")].map((c) => c.dataset.id);
+    items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    rebuild();
     persist();
+  });
+
+  // reordenar faixas dentro de um álbum ou playlist
+  const viewBox = $("view");
+
+  viewBox.addEventListener("dragstart", (e) => {
+    const row = e.target.closest(".trow");
+    if (!row) return;
+    dragEl = row;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/x-radddio", row.dataset.pid);
+    requestAnimationFrame(() => row.classList.add("dragging"));
+  });
+
+  viewBox.addEventListener("dragover", (e) => {
+    if (!dragEl || !dragEl.classList.contains("trow")) return;
+    e.preventDefault();
+    const over = e.target.closest(".trow");
+    if (!over || over === dragEl) return;
+    const r = over.getBoundingClientRect();
+    over.parentNode.insertBefore(dragEl, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
+  });
+
+  viewBox.addEventListener("dragend", () => {
+    if (!dragEl) return;
+    dragEl.classList.remove("dragging");
+    dragEl = null;
+    const it = find(view);
+    if (!it) return;
+    const ids = [...viewBox.querySelectorAll(".trow")].map((r) => r.dataset.pid);
+    if (it.kind === "album") {
+      it.tracks.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      it.tracks.forEach((t, i) => (t.no = i + 1));
+    } else {
+      it.refs.sort((a, b) => ids.indexOf(a) - ids.indexOf(b));
+    }
+    rebuild();
+    persist();
+    render();
   });
 
   /* ---------- arrastar: soltar arquivos do sistema ---------- */
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  let targetCard = null;
+  let targetEl = null;
 
-  function setTarget(card) {
-    if (targetCard === card) return;
-    targetCard?.classList.remove("cover-target");
-    targetCard = card;
-    targetCard?.classList.add("cover-target");
-    document.body.classList.toggle("over-card", !!card);
+  function setTarget(el) {
+    if (targetEl === el) return;
+    targetEl?.classList.remove("cover-target");
+    targetEl = el;
+    targetEl?.classList.add("cover-target");
+    document.body.classList.toggle("over-card", !!el);
   }
 
   window.addEventListener("dragover", (e) => {
     e.preventDefault();
     if (dragEl || !hasFiles(e)) return;
     document.body.classList.add("dropping");
-    setTarget(e.target.closest?.(".card") || null);
+    setTarget(e.target.closest?.(".card, .v-cover") || null);
   });
 
   window.addEventListener("dragleave", (e) => {
@@ -315,7 +935,7 @@
   window.addEventListener("drop", async (e) => {
     e.preventDefault();
     document.body.classList.remove("dropping");
-    const card = e.target.closest?.(".card");
+    const target = e.target.closest?.(".card, .v-cover");
     setTarget(null);
     if (dragEl || !hasFiles(e)) return;
 
@@ -324,52 +944,79 @@
     const rest = paths.filter((p) => !IMAGE_EXT.test(p)); // áudios e pastas
 
     if (images.length) {
-      if (card) {
+      if (target) {
         const copied = await window.api.coverFromPath(images[0]);
-        if (copied) await applyCover(find(card.dataset.id), copied);
+        if (copied) await applyCover(find(target.dataset.id), copied);
       } else {
         toast("solte a imagem em cima de um item");
       }
     }
     if (rest.length) {
-      const added = await window.api.addFiles(rest);
-      if (added.length) await addNew(added);
-      else if (!images.length) toast("nenhum áudio encontrado");
+      const album = view && find(view);
+      if (album && album.kind === "album") {
+        const tracks = await window.api.addTracks(rest);
+        if (tracks.length) await addTracksTo(album, tracks);
+        else if (!images.length) toast("nenhum áudio encontrado");
+      } else if (album) {
+        toast("playlists usam faixas que já estão na biblioteca");
+      } else {
+        const added = await window.api.addFiles(rest);
+        if (added.length) await addNew(added);
+        else if (!images.length) toast("nenhum áudio encontrado");
+      }
     }
   });
 
   /* ---------- player ---------- */
-  const srcOf = (it) => (isStream(it) ? it.url : fileUrl(it.file));
-
   function setStatus(text, err = false) {
+    statusText = text;
+    statusErr = err;
+    paintStatus();
+  }
+
+  function paintStatus() {
+    const c = cur();
+    const parts = [];
+    if (c && c.artist) parts.push(c.artist);
+    if (statusText) parts.push((c && c.rec.fav ? "★ " : "") + statusText);
     const el = $("p-status");
-    el.textContent = text;
-    el.classList.toggle("err", err);
+    el.textContent = parts.join(" · ");
+    el.classList.toggle("err", statusErr);
   }
 
   function applySpeed() {
-    const rate = isStream(find(currentId)) ? 1 : state.speed;
+    const rate = cur()?.live ? 1 : state.speed;
     audio.defaultPlaybackRate = rate;
     audio.playbackRate = rate;
     $("p-speed").textContent = state.speed + "x";
     $("p-speed").classList.toggle("on", state.speed !== 1);
   }
 
-  function playItem(id, fromHistory = false) {
-    const it = find(id);
-    if (!it) return;
-    currentId = id;
+  function playContext(list, pid, owner) {
+    ctx = list.slice();
+    ctxOwner = owner || null;
+    ctxCursor = pid;
+    playItem(pid);
+  }
+
+  function playItem(pid, opts = {}) {
+    const p = P.get(pid);
+    if (!p) return;
+    currentId = pid;
     pendingSeek = null;
-    if (!fromHistory && history[history.length - 1] !== id) {
-      history.push(id);
+    counted = false;
+    if (!opts.fromQueue && ctx.includes(pid)) ctxCursor = pid;
+    if (!opts.fromHistory && history[history.length - 1] !== pid) {
+      history.push(pid);
       if (history.length > 50) history.shift();
     }
-    state.lastId = id;
+    state.lastId = pid;
     state.lastTime = 0;
+    state.lastOwner = ctxOwner;
     saveState();
-    audio.src = srcOf(it);
+    audio.src = p.src;
     applySpeed();
-    $("player").classList.toggle("live", isStream(it));
+    $("player").classList.toggle("live", p.live);
     setFill($("p-seek"), 0);
     $("p-seek").value = 0;
     $("p-time").textContent = "0:00 / 0:00";
@@ -381,13 +1028,13 @@
 
   function toggle() {
     if (!currentId) {
-      const first = visibleItems()[0] || items[0];
-      if (first) playItem(first.id);
+      const first = order[0];
+      if (first) playContext(order, first, null);
       return;
     }
-    const it = find(currentId);
+    const c = cur();
     if (!audio.paused) return audio.pause();
-    if (isStream(it)) audio.src = srcOf(it); // volta ao vivo, sem buffer antigo
+    if (c && c.live) audio.src = c.src; // volta ao vivo, sem buffer antigo
     audio.play().catch(() => setStatus("não foi possível tocar", true));
   }
 
@@ -401,61 +1048,102 @@
     state.lastTime = 0;
     saveState();
     $("player").hidden = true;
+    toggleQueue(false);
+    document.title = "radddio";
   }
 
-  function nextId(dir) {
-    if (!items.length) return null;
-    if (state.shuffle && dir > 0 && items.length > 1) {
+  function neighbor(dir) {
+    const list = ctx.filter((id) => P.has(id));
+    if (!list.length) return order[0] || null;
+    if (state.shuffle && dir > 0 && list.length > 1) {
       let id;
-      do { id = items[Math.floor(Math.random() * items.length)].id; } while (id === currentId);
+      do { id = list[Math.floor(Math.random() * list.length)]; } while (id === currentId);
       return id;
     }
-    const i = items.findIndex((x) => x.id === currentId);
-    return items[(i + dir + items.length) % items.length].id;
+    const i = list.indexOf(ctxCursor);
+    if (i === -1) return list[0];
+    return list[(i + dir + list.length) % list.length];
   }
 
-  function step(dir) {
-    if (dir < 0 && state.shuffle && history.length > 1) {
-      history.pop();
-      return playItem(history[history.length - 1], true);
+  function step(dir, auto = false) {
+    if (dir > 0) {
+      while (upNext.length) {
+        const id = upNext.shift();
+        saveState();
+        if (P.has(id)) return playItem(id, { fromQueue: true });
+      }
     }
-    const id = nextId(dir);
+    if (dir < 0) {
+      // como em qualquer player: depois de uns segundos, "anterior" volta ao começo da faixa
+      if (!auto && !cur()?.live && audio.currentTime > 3) { audio.currentTime = 0; return; }
+      if (state.shuffle && history.length > 1) {
+        history.pop();
+        return playItem(history[history.length - 1], { fromHistory: true });
+      }
+    }
+    const id = neighbor(dir);
     if (id) playItem(id);
   }
 
   function updatePlayer() {
-    const it = find(currentId);
-    if (!it) return;
+    const c = cur();
+    if (!c) return;
     $("player").hidden = false;
-    $("p-name").textContent = it.name;
-    const c = $("p-cover");
-    c.innerHTML = "";
-    if (it.cover) {
-      const img = document.createElement("img");
-      img.src = fileUrl(it.cover);
+    $("p-name").textContent = c.name;
+    $("p-info").classList.toggle("link", c.item.kind === "album");
+    $("p-info").title = c.item.kind === "album" ? "ir para o álbum (g)" : "";
+    const el = $("p-cover");
+    el.innerHTML = "";
+    if (c.cover) {
+      const img = h("img");
+      img.src = fileUrl(c.cover);
       img.alt = "";
-      c.appendChild(img);
+      el.appendChild(img);
     } else {
-      c.textContent = it.name.trim().slice(0, 2).toLowerCase();
+      el.textContent = c.name.trim().slice(0, 2).toLowerCase();
     }
+    paintStatus();
+    document.title = (c.artist ? c.artist + " — " : "") + c.name + " · radddio";
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: it.name,
-        artist: "radddio",
-        artwork: it.cover ? [{ src: fileUrl(it.cover) }] : [],
+        title: c.name,
+        artist: c.artist || "radddio",
+        album: c.album || "",
+        artwork: c.cover ? [{ src: fileUrl(c.cover) }] : [],
       });
     }
   }
 
+  function goToCurrentAlbum() {
+    const c = cur();
+    if (c && c.item.kind === "album") openView(c.item.id);
+  }
+  $("p-info").addEventListener("click", goToCurrentAlbum);
+
   function rememberPosition() {
-    if (!currentId || pendingSeek !== null || isStream(find(currentId))) return;
+    const c = cur();
+    if (!c || pendingSeek !== null || c.live) return;
     if (!isFinite(audio.duration)) return;
     state.lastTime = audio.currentTime;
     saveState();
   }
 
+  // conta uma execução depois de 30 s (ou metade da faixa), para "recentes" e "mais tocados"
+  function countPlay() {
+    const c = cur();
+    if (!c || counted) return;
+    const need = isFinite(audio.duration) && audio.duration > 0 ? Math.min(30, audio.duration / 2) : 30;
+    if (audio.currentTime < need) return;
+    counted = true;
+    const now = Date.now();
+    c.rec.plays = (c.rec.plays || 0) + 1;
+    c.rec.last = now;
+    c.item.last = now;
+    persistSoon();
+  }
+
   audio.addEventListener("playing", () => {
-    setStatus(isStream(find(currentId)) ? "ao vivo" : "tocando");
+    setStatus(cur()?.live ? "ao vivo" : "tocando");
     $("p-toggle").textContent = "pause";
     render();
   });
@@ -473,16 +1161,19 @@
       audio.play().catch(() => {});
       return;
     }
-    const i = items.findIndex((x) => x.id === currentId);
-    if (state.repeat === "off" && !state.shuffle && i === items.length - 1) {
-      setStatus("fim da lista");
-      return;
+    if (!upNext.length) {
+      const list = ctx.filter((id) => P.has(id));
+      if (state.repeat === "off" && !state.shuffle && list.indexOf(ctxCursor) === list.length - 1) {
+        setStatus("fim da lista");
+        return;
+      }
     }
-    step(1);
+    step(1, true);
   });
 
   const seek = $("p-seek");
   let seeking = false;
+  let lastPos = 0;
 
   function paintTime(cur) {
     $("p-time").textContent = `${fmt(cur)} / ${fmt(audio.duration)}`;
@@ -495,12 +1186,29 @@
       setFill(seek, pct);
       paintTime(audio.currentTime);
     }
+    countPlay();
     if (!seeking && Date.now() - lastSave > 5000) {
       lastSave = Date.now();
       rememberPosition();
     }
+    if ("mediaSession" in navigator && Date.now() - lastPos > 1000 && isFinite(audio.duration) && audio.duration > 0) {
+      lastPos = Date.now();
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: audio.duration,
+          playbackRate: audio.playbackRate || 1,
+          position: Math.min(audio.currentTime, audio.duration),
+        });
+      } catch {}
+    }
   });
   audio.addEventListener("loadedmetadata", () => {
+    const c = cur();
+    // a duração real vem de graça quando a faixa carrega
+    if (c && !c.live && isFinite(audio.duration) && audio.duration > 0 && !(c.rec.dur > 0)) {
+      c.rec.dur = audio.duration;
+      persistSoon();
+    }
     if (pendingSeek !== null) {
       if (pendingSeek > 0 && pendingSeek < audio.duration - 2) audio.currentTime = pendingSeek;
       pendingSeek = null;
@@ -516,11 +1224,19 @@
     if (isFinite(audio.duration)) audio.currentTime = (seek.value / 1000) * audio.duration;
     seeking = false;
   });
-  window.addEventListener("beforeunload", rememberPosition);
+  window.addEventListener("beforeunload", () => {
+    rememberPosition();
+    if (persistTimer) persist();
+  });
 
   $("p-toggle").addEventListener("click", toggle);
   $("p-prev").addEventListener("click", () => step(-1));
   $("p-next").addEventListener("click", () => step(1));
+
+  function skip(sec) {
+    if (cur()?.live || !isFinite(audio.duration)) return;
+    audio.currentTime = Math.min(audio.duration, Math.max(0, audio.currentTime + sec));
+  }
 
   /* ---------- modos: aleatório, repetir, velocidade, timer ---------- */
   function paintModes() {
@@ -533,6 +1249,7 @@
     saveState();
     paintModes();
     toast(state.shuffle ? "aleatório ligado" : "aleatório desligado");
+    if (!$("queue").hidden) renderQueue();
   }
   function cycleRepeat() {
     state.repeat = REPEATS[(REPEATS.indexOf(state.repeat) + 1) % REPEATS.length];
@@ -582,10 +1299,18 @@
   vol.addEventListener("input", () => setVol(+vol.value));
 
   if ("mediaSession" in navigator) {
-    navigator.mediaSession.setActionHandler("play", toggle);
-    navigator.mediaSession.setActionHandler("pause", toggle);
-    navigator.mediaSession.setActionHandler("previoustrack", () => step(-1));
-    navigator.mediaSession.setActionHandler("nexttrack", () => step(1));
+    const handlers = {
+      play: toggle,
+      pause: toggle,
+      previoustrack: () => step(-1),
+      nexttrack: () => step(1),
+      seekbackward: () => skip(-10),
+      seekforward: () => skip(10),
+      seekto: (d) => { if (isFinite(audio.duration) && d.seekTime != null) audio.currentTime = d.seekTime; },
+    };
+    for (const [k, fn] of Object.entries(handlers)) {
+      try { navigator.mediaSession.setActionHandler(k, fn); } catch {}
+    }
   }
 
   document.addEventListener("keydown", (e) => {
@@ -593,31 +1318,95 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.tagName === "BUTTON" && e.key === " ") return;
     if (e.key === " ") { e.preventDefault(); toggle(); }
-    else if (e.key === "ArrowRight") step(1);
-    else if (e.key === "ArrowLeft") step(-1);
+    else if (e.key === "ArrowRight") { e.shiftKey ? skip(10) : step(1); }
+    else if (e.key === "ArrowLeft") { e.shiftKey ? skip(-10) : step(-1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setVol(+vol.value + 0.05); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setVol(+vol.value - 0.05); }
     else if (e.key === "/") { e.preventDefault(); search.focus(); search.select(); }
+    else if (e.key === "Escape") {
+      if (!$("queue").hidden) toggleQueue(false);
+      else if (view) closeView();
+    }
+    else if (e.key === "Backspace" && view) { e.preventDefault(); closeView(); }
     else if (e.key === "s") toggleShuffle();
     else if (e.key === "r") cycleRepeat();
-    else if (e.key === "f" && currentId) toggleFav(currentId);
+    else if (e.key === "q" && currentId) toggleQueue();
+    else if (e.key === "g") goToCurrentAlbum();
+    else if (e.key === "m") {
+      audio.muted = !audio.muted;
+      toast(audio.muted ? "mudo" : "som ligado");
+    }
+    else if (e.key === "f" && currentId) toggleFavRec(cur().rec);
+    else if (/^[0-9]$/.test(e.key) && !cur()?.live && isFinite(audio.duration)) {
+      audio.currentTime = (audio.duration * +e.key) / 10;
+    }
   });
+
+  /* ---------- durações em segundo plano ---------- */
+  // tags não trazem a duração; lemos os metadados das faixas de álbum uma vez e guardamos
+  let probing = false;
+
+  function probeOne(a, url) {
+    return new Promise((resolve) => {
+      const t = setTimeout(() => finish(0), 6000);
+      const finish = (v) => {
+        clearTimeout(t);
+        a.onloadedmetadata = a.onerror = null;
+        resolve(v);
+      };
+      a.onloadedmetadata = () => finish(isFinite(a.duration) ? a.duration : 0);
+      a.onerror = () => finish(0);
+      a.src = url;
+    });
+  }
+
+  async function probeDurations() {
+    if (probing) return;
+    probing = true;
+    try {
+      const a = new Audio();
+      a.preload = "metadata";
+      let changed = false;
+      for (const it of items) {
+        if (it.kind !== "album") continue;
+        let albumChanged = false;
+        for (const t of it.tracks) {
+          if (t.dur > 0 || t.durFail) continue;
+          const d = await probeOne(a, fileUrl(t.file));
+          if (d) t.dur = d; else t.durFail = true;
+          albumChanged = changed = true;
+        }
+        const editing = document.activeElement && document.activeElement.isContentEditable;
+        if (albumChanged && view === it.id && !editing) render();
+      }
+      a.removeAttribute("src");
+      if (changed) persistSoon();
+    } finally {
+      probing = false;
+    }
+  }
 
   /* ---------- início ---------- */
   (async () => {
     items = await window.api.load();
+    upNext = state.upNext.slice();
+    rebuild();
+    $("btn-fav").classList.toggle("on", onlyFav);
     paintModes();
     applySpeed();
 
     // retoma de onde parou (sem tocar sozinho)
-    const last = state.lastId && find(state.lastId);
+    const last = state.lastId && P.get(state.lastId);
     if (last) {
-      currentId = last.id;
-      history = [last.id];
-      $("player").classList.toggle("live", isStream(last));
-      if (!isStream(last)) {
+      currentId = last.pid;
+      if (state.lastOwner && find(state.lastOwner)) ctxOwner = state.lastOwner;
+      refreshCtx();
+      ctxCursor = ctx.includes(last.pid) ? last.pid : ctxCursor;
+      history = [last.pid];
+      $("player").classList.toggle("live", last.live);
+      if (!last.live) {
         pendingSeek = state.lastTime || 0;
-        audio.src = srcOf(last);
+        audio.src = last.src;
       }
       applySpeed();
       setStatus("pausado");
@@ -625,5 +1414,6 @@
       updatePlayer();
     }
     render();
+    probeDurations();
   })();
 })();
