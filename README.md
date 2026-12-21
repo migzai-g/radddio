@@ -161,17 +161,6 @@ npm run dist
 
 O arquivo sai em `dist/`.
 
-## Publicar no GitHub
-
-```bash
-git init
-git add .
-git commit -m "radddio"
-git branch -M main
-git remote add origin https://github.com/migzai-g/radddio.git
-git push -u origin main
-```
-
 ## Estrutura
 
 ```
