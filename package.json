@@ -1,0 +1,25 @@
+{
+  "name": "radddio",
+  "productName": "radddio",
+  "version": "1.0.0",
+  "description": "Player minimalista para guardar suas rádios e mixes, com estética monkeytype",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "npx electron-builder --linux AppImage"
+  },
+  "build": {
+    "appId": "dev.migzai.radddio",
+    "productName": "radddio",
+    "icon": "build/icon.png",
+    "files": ["main.js", "preload.js", "index.html", "style.css", "script.js", "build/icon.png"],
+    "linux": {
+      "target": "AppImage",
+      "category": "AudioVideo"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  }
+}

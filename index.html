@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' file: data:; media-src file: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>radddio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">radddio</span>
+      <span id="count" class="count"></span>
+    </div>
+    <nav>
+      <button id="btn-files" class="box">+ músicas</button>
+      <button id="btn-stream" class="box">+ stream</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty" hidden>
+      <p>arraste músicas ou pastas para cá<span class="caret">_</span></p>
+      <p class="sub">solte uma imagem em cima de um item para colocar a capa</p>
+    </div>
+  </main>
+
+  <footer class="hints">
+    <span><kbd>espaço</kbd> play/pause</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> anterior/próxima</span>
+    <span><kbd>↑</kbd> <kbd>↓</kbd> volume</span>
+    <span>duplo clique no nome renomeia</span>
+  </footer>
+
+  <div id="drop" class="drop"><span>solte aqui</span></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <div id="player" class="player" hidden>
+    <input id="p-seek" class="line-range seek" type="range" min="0" max="1000" step="1" value="0" aria-label="posição">
+    <div class="p-info">
+      <div id="p-cover" class="p-cover"></div>
+      <div class="p-text">
+        <div id="p-name" class="p-name"></div>
+        <div id="p-status" class="p-status"></div>
+      </div>
+    </div>
+    <div class="p-controls">
+      <button id="p-prev" title="anterior">‹</button>
+      <button id="p-toggle" class="box" title="play/pause">play</button>
+      <button id="p-next" title="próxima">›</button>
+      <span id="p-time" class="p-time">0:00 / 0:00</span>
+    </div>
+    <div class="p-vol">
+      <span>vol</span>
+      <input id="p-volume" class="line-range" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="volume">
+    </div>
+  </div>
+
+  <dialog id="dlg">
+    <form method="dialog" id="form">
+      <h2>adicionar stream</h2>
+      <label>nome
+        <input id="f-name" type="text" required maxlength="60" autocomplete="off" placeholder="nts 1">
+      </label>
+      <label>url
+        <input id="f-url" type="url" required autocomplete="off" placeholder="https://stream-relay-geo.ntslive.net/stream">
+      </label>
+      <div class="dlg-btns">
+        <button type="button" id="f-cancel" class="box">cancelar</button>
+        <button type="submit" class="box primary">salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="script.js"></script>
+</body>
+</html>
