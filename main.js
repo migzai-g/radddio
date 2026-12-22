@@ -85,12 +85,12 @@ ipcMain.handle("lib:deleteAsset", (_e, p) => lib.deleteAsset(p));
 function createWindow() {
   const iconPath = path.join(__dirname, "build", "icon.png");
   const win = new BrowserWindow({
-    width: 1100,
-    height: 760,
-    minWidth: 520,
+    width: 1360,
+    height: 840,
+    minWidth: 720,
     minHeight: 420,
     title: "radddio",
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#1c1c1e",
     autoHideMenuBar: true,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {

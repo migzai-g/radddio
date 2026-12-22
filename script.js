@@ -8,7 +8,8 @@
   const SLEEPS = [0, 15, 30, 60];
   const REPEATS = ["off", "all", "one"];
   const TABS = [
-    ["all", "todos"],
+    ["home", "início"],
+    ["all", "tudo"],
     ["album", "álbuns"],
     ["playlist", "playlists"],
     ["file", "faixas"],
@@ -55,7 +56,7 @@
     { shuffle: false, repeat: "off", speed: 1, lastId: null, lastTime: 0, lastOwner: null, tab: "all", sort: "manual", upNext: [] },
     readState()
   );
-  if (!TABS.some(([k]) => k === state.tab)) state.tab = "all";
+  state.tab = "home";
   if (!SORTS.some(([k]) => k === state.sort)) state.sort = "manual";
   if (!Array.isArray(state.upNext)) state.upNext = [];
   const saveState = () => {
@@ -206,12 +207,12 @@
     return c.item.id === it.id;
   }
 
-  const filtering = () => !!query || onlyFav || state.tab !== "all" || state.sort !== "manual";
+  const filtering = () => !!query || onlyFav || !["all", "home"].includes(state.tab) || state.sort !== "manual";
 
   function visibleItems() {
     const list = items.filter((it) => {
       if (state.tab === "recent") { if (!it.last) return false; }
-      else if (state.tab !== "all" && it.kind !== state.tab) return false;
+      else if (!["all", "home"].includes(state.tab) && it.kind !== state.tab) return false;
       if (onlyFav && !isFav(it)) return false;
       if (query && !searchText(it).includes(query)) return false;
       return true;
@@ -300,7 +301,10 @@
     const s = SORTS.find(([k]) => k === state.sort);
     $("btn-sort").textContent = "ordem: " + s[1];
     $("btn-sort").classList.toggle("on", state.sort !== "manual");
-    $("btn-sort").hidden = state.tab === "recent";
+    $("btn-sort").hidden = state.tab === "recent" || state.tab === "home";
+    const pl = $("side-pl");
+    pl.innerHTML = "";
+    for (const it of items.filter((x) => x.kind === "playlist")) pl.appendChild(hbtn(it.name, it.name, () => openView(it.id)));
   }
 
   function setTab(key) {
@@ -313,17 +317,70 @@
   function render() {
     const showView = !!view && !!find(view);
     if (!showView) view = null;
-    grid.hidden = showView;
+    const showHome = !showView && state.tab === "home" && !query && !onlyFav && items.length > 0;
+    $("home").hidden = !showHome;
+    grid.hidden = showView || showHome;
     $("view").hidden = !showView;
     $("tabs").parentElement.hidden = false;
     if (showView) {
       $("empty").hidden = true;
       $("noresult").hidden = true;
       renderView();
+    } else if (showHome) {
+      paintTabs();
+      $("empty").hidden = $("noresult").hidden = true;
+      $("count").textContent = plural(items.length, "item", "itens");
+      renderHome();
     } else {
       renderGrid();
     }
     if (!$("queue").hidden) renderQueue();
+  }
+
+  function renderHome() {
+    const box = $("home");
+    box.innerHTML = "";
+    box.appendChild(h("h1", "", "Início"));
+    const open = (it) => (hasTracks(it) ? openView(it.id) : playContext(order, it.id, null));
+    const tile = (it) => {
+      const b = h("button", "tile" + (isActiveItem(it) ? " active" : ""));
+      const t = h("span", "t-text");
+      t.append(h("span", "t-title", it.name), h("span", "t-sub", it.artist || TABS.find(([k]) => k === it.kind)?.[1] || ""));
+      b.append(coverNode(it), t);
+      b.addEventListener("click", () => open(it));
+      return b;
+    };
+    const section = (title, list, cls) => {
+      if (!list.length) return;
+      const g = h("div", cls);
+      g.append(...list.map(tile));
+      box.append(h("h2", "", title), g);
+    };
+
+    const c = cur();
+    if (c) {
+      const hero = h("div", "hero");
+      const info = h("div", "hero-info");
+      info.append(h("span", "hero-now", audio.paused ? "Pausado" : "Tocando agora"), h("strong", "", c.name),
+        h("span", "t-sub", [c.artist, c.album].filter(Boolean).join(", ")));
+      const acts = h("div", "v-actions");
+      if (c.item.kind === "album") acts.appendChild(hbtn("abrir álbum", "abrir álbum", goToCurrentAlbum, "box primary"));
+      acts.appendChild(hbtn(c.item.fav ? "♥" : "♡", "favorito", () => toggleFavItem(c.item), "box"));
+      info.appendChild(acts);
+      const art = h("div", "cover");
+      if (c.cover) { const img = h("img"); img.src = fileUrl(c.cover); img.alt = ""; art.appendChild(img); }
+      const next = h("div", "hero-next");
+      const ids = [...upNext, ...followingCtx()].filter((id) => P.has(id)).slice(0, 3);
+      if (ids.length) next.appendChild(h("span", "t-sub", "A seguir"));
+      for (const id of ids) next.appendChild(hbtn(P.get(id).name, "tocar", () => playItem(id)));
+      hero.append(art, info, next);
+      box.appendChild(hero);
+    }
+
+    const recent = items.filter((x) => x.last).sort((a, b) => b.last - a.last);
+    section("Voltar a ouvir", recent.slice(0, 4), "rows");
+    section("Adicionados há pouco", [...items].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 12), "shelf");
+    section("Favoritos", items.filter(isFav).slice(0, 8), "rows");
   }
 
   function renderGrid() {
@@ -816,6 +873,7 @@
     const q = $("queue");
     q.hidden = force === undefined ? !q.hidden : !force;
     $("p-queue").classList.toggle("on", !q.hidden);
+    document.body.classList.toggle("panel", !q.hidden);
     if (!q.hidden) renderQueue();
   }
 
@@ -1324,7 +1382,7 @@
     else if (e.key === "ArrowDown") { e.preventDefault(); setVol(+vol.value - 0.05); }
     else if (e.key === "/") { e.preventDefault(); search.focus(); search.select(); }
     else if (e.key === "Escape") {
-      if (!$("queue").hidden) toggleQueue(false);
+      if (!$("queue").hidden && innerWidth < 1200) toggleQueue(false);
       else if (view) closeView();
     }
     else if (e.key === "Backspace" && view) { e.preventDefault(); closeView(); }
@@ -1413,6 +1471,7 @@
       $("p-toggle").textContent = "play";
       updatePlayer();
     }
+    toggleQueue(innerWidth >= 1200);
     render();
     probeDurations();
   })();

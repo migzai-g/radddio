@@ -4,6 +4,8 @@ App desktop minimalista (Linux) para guardar suas rádios e mixes, com capa. Vis
 
 Você **arrasta** músicas (ou pastas) para dentro, o radddio guarda uma cópia, e dá para renomear, reordenar e colocar imagem em cada item.
 
+Uma **pasta vira um álbum**: as faixas entram na ordem certa (pelas tags, não pelo nome do arquivo), com capa, artista e ano. Também há playlists, fila de reprodução, favoritos, busca, abas e ordenação.
+
 ## Instalação
 
 Requisito: o Electron do sistema (recomendado) ou Node.js + npm.
@@ -19,7 +21,7 @@ sudo apt install nodejs npm
 Depois:
 
 ```bash
-git clone https://github.com/SEU-USUARIO/radddio.git
+git clone https://github.com/migzai-g/radddio.git
 cd radddio
 bash install.sh
 ```
@@ -44,28 +46,88 @@ O comando que o launcher executa é:
 electron /caminho/para/radddio --no-sandbox --disable-dev-shm-usage --ozone-platform-hint=auto
 ```
 
+## Atualizar
+
+O launcher aponta para a pasta do projeto, então atualizar é só trocar os arquivos nela e reabrir o app. Não precisa rodar o `install.sh` de novo.
+
+Se você usa git:
+
+```bash
+cd /caminho/para/radddio
+git pull
+```
+
+Se recebeu os arquivos num zip, extraia por cima da pasta:
+
+```bash
+cd /caminho/para/radddio
+unzip -o ~/Downloads/radddio-v1.1.zip
+```
+
+Depois feche o radddio por completo (`pkill -f radddio`) e abra de novo. O app só aceita uma janela: se a versão antiga continuar aberta, abrir outra vez apenas traz essa janela para a frente.
+
+Sua biblioteca fica em `~/.local/share/radddio/` e não é mexida pela atualização. Rode `bash install.sh` de novo apenas se tiver movido a pasta do projeto.
+
+Para saber o caminho da pasta, olhe a linha `exec` do launcher:
+
+```bash
+cat ~/.local/bin/radddio
+```
+
+## Interface (v1.2)
+
+- Barra lateral: início, filtros da biblioteca, playlists e botões de adicionar.
+- Início: faixa atual, voltar a ouvir, adicionados há pouco e favoritos.
+- Painel "A seguir" à direita (`q` abre e fecha; começa aberto em janelas a partir de 1200px).
+- Player flutuante na parte de baixo.
+
 ## Como usar
 
 | ação | como |
 | --- | --- |
-| adicionar músicas | arraste arquivos ou pastas para a janela, ou clique em **+ músicas** |
-| colocar capa | solte uma imagem em cima de um item, ou passe o mouse e clique em **capa** |
-| renomear | duplo clique no nome |
-| reordenar | arraste os itens |
-| tocar | clique na capa |
-| remover | passe o mouse no item e clique em **remover** |
+| adicionar um álbum | arraste uma **pasta** para a janela, ou **+ pasta** |
+| adicionar músicas | arraste arquivos, ou **+ músicas** |
+| acrescentar faixas a um álbum | abra o álbum e arraste arquivos, ou **+ faixas** |
+| colocar capa | solte uma imagem em cima de um item (ou da capa grande do álbum), ou **capa** |
+| abrir álbum/playlist | clique na capa |
+| tocar | clique na capa de uma faixa, ou no **▶** de um álbum/playlist |
+| renomear | duplo clique no nome (✎ para faixas de álbum) |
+| reordenar | arraste os itens, ou as faixas dentro de um álbum/playlist |
+| fila | **fila** em qualquer faixa ou álbum toca a seguir; `q` abre o painel |
+| playlist | **+ playlist**, ou **+pl** em qualquer faixa/álbum; **salvar** no painel da fila guarda a fila como playlist |
+| remover | **remover** no item (as cópias do radddio são apagadas, os originais não) |
 | rádio ao vivo | **+ stream** e cole a URL (ex: `https://stream-relay-geo.ntslive.net/stream`) |
+
+### Álbuns
+
+- Nome, artista, ano e ordem das faixas vêm das tags (ID3, FLAC, Ogg/Opus e M4A). Sem tags, usa o nome da pasta e o número no começo do nome do arquivo (`01 - nome.mp3`).
+- A capa vem de `cover.jpg`, `folder.jpg`, `front.png` etc. na pasta; se não houver, da capa embutida nos arquivos.
+- Pastas `CD1/CD2` com a mesma tag de álbum viram um álbum só.
+- Arquivos soltos que compartilham a mesma tag de álbum também são agrupados.
+
+### Abas, busca e ordem
+
+Abas: todos, álbuns, playlists, faixas, streams e **recentes** (o que você ouviu por último). O botão **ordem** alterna entre manual, a-z, novos e mais tocados. A busca (`/`) acha também pelo nome de faixas e artistas dentro dos álbuns.
 
 Atalhos:
 
 | tecla | ação |
 | --- | --- |
 | `espaço` | play / pause |
-| `←` `→` | anterior / próxima |
+| `←` `→` | anterior / próxima (anterior volta ao início se passou de 3 s) |
+| `shift` + `←` `→` | voltar / avançar 10 s |
+| `0`-`9` | pular para 0%-90% da faixa |
 | `↑` `↓` | volume |
-| `enter` | tocar o item focado |
+| `m` | mudo |
+| `s` / `r` | aleatório / repetir (off, all, one) |
+| `f` | favoritar o que está tocando |
+| `q` | abrir/fechar a fila |
+| `g` | ir ao álbum que está tocando |
+| `/` | buscar |
+| `esc` / `backspace` | fechar fila / voltar à biblioteca |
+| `enter` | tocar ou abrir o item focado |
 
-Formatos de áudio: mp3, flac, wav, ogg, opus, m4a, aac, webm, wma. Quando uma música termina, a próxima toca automaticamente. As teclas de mídia do teclado e o `playerctl` funcionam.
+Formatos de áudio: mp3, flac, wav, ogg, opus, m4a, aac, webm, wma. Quando uma faixa termina, a próxima toca automaticamente. O radddio lembra onde você parou (e a fila). As teclas de mídia do teclado e o `playerctl` funcionam, inclusive com título, artista, álbum e capa.
 
 ## Onde ficam os dados
 
@@ -73,12 +135,21 @@ Tudo em `~/.local/share/radddio/`:
 
 ```
 ~/.local/share/radddio/
-├── library.json   # lista, nomes e ordem
+├── library.json   # itens, álbuns, playlists, nomes e ordem
+├── library.json.bak  # cópia da biblioteca da versão anterior (criada uma vez)
 ├── tracks/        # cópias das músicas
 └── covers/        # imagens de capa
 ```
 
-Para fazer backup ou levar para outro PC, copie essa pasta.
+Para fazer backup ou levar para outro PC, copie essa pasta. Bibliotecas criadas na v1.0 abrem normalmente.
+
+## Testes
+
+```bash
+npm test
+```
+
+Usa só o Node (`node --test`), sem instalar nada.
 
 ## Desinstalar
 
@@ -97,31 +168,40 @@ npm run dist
 
 O arquivo sai em `dist/`.
 
-## Publicar no GitHub
-
-```bash
-git init
-git add .
-git commit -m "radddio"
-git branch -M main
-git remote add origin https://github.com/SEU-USUARIO/radddio.git
-git push -u origin main
-```
-
 ## Estrutura
 
 ```
 radddio/
-├── main.js        # processo principal (janela, biblioteca em disco)
+├── main.js        # processo principal (janela, diálogos, IPC)
+├── lib.js         # biblioteca em disco: importação de álbuns, capas, library.json
+├── tags.js        # leitor de tags de áudio (sem dependências)
 ├── preload.js     # ponte entre a interface e o sistema de arquivos
 ├── index.html
 ├── style.css
-├── script.js      # interface, player, arrastar e soltar
+├── script.js      # interface, player, fila, playlists, arrastar e soltar
+├── test/          # testes (npm test)
 ├── build/         # ícone
 ├── install.sh
 ├── uninstall.sh
 └── package.json
 ```
+
+## Histórico de versões
+
+- **1.2.0**: interface nova com barra lateral, tela de início, painel "A seguir" e player flutuante.
+
+**1.1.0**
+- álbuns: uma pasta vira um álbum, com faixas na ordem das tags, capa da pasta ou embutida, artista e ano
+- vista de álbum e de playlist, com durações, renomear, apagar e reordenar faixas, e **+ faixas**
+- playlists, fila de reprodução (painel com `q`) e fila salva como playlist
+- abas (álbuns, playlists, faixas, streams, recentes), ordenação (manual, a-z, novos, mais tocados) e busca dentro dos álbuns
+- atalhos novos: `shift`+setas (±10 s), `0`-`9`, `m`, `g`, `q`, `backspace`; "anterior" volta ao início da faixa
+- teclas de mídia com artista, álbum, capa e posição
+- leitor de tags próprio (ID3, FLAC, Ogg/Opus, M4A), sem dependências
+- testes automatizados (`npm test`)
+
+**1.0.0**
+- biblioteca de faixas e streams com capa, favoritos, busca, aleatório, repetir, velocidade e timer para dormir
 
 ## Licença
 

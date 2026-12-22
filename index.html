@@ -9,27 +9,30 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <span class="logo">radddio</span>
-      <span id="count" class="count"></span>
-    </div>
+  <aside class="side">
+    <span class="logo">radddio</span>
+    <div id="tabs" class="tabs" role="tablist"></div>
+    <span class="side-title">Playlists</span>
+    <div id="side-pl" class="side-pl"></div>
     <nav>
-      <input id="search" class="box search" type="text" placeholder="buscar  /" autocomplete="off" spellcheck="false" aria-label="buscar">
-      <button id="btn-fav" class="box" title="mostrar só favoritos">★</button>
-      <button id="btn-files" class="box" title="adicionar arquivos de áudio">+ músicas</button>
-      <button id="btn-folder" class="box" title="uma pasta vira um álbum">+ pasta</button>
-      <button id="btn-stream" class="box">+ stream</button>
-      <button id="btn-playlist" class="box">+ playlist</button>
+      <button id="btn-files" title="adicionar arquivos de áudio">+ músicas</button>
+      <button id="btn-folder" title="uma pasta vira um álbum">+ pasta</button>
+      <button id="btn-stream" title="adicionar stream">+ stream</button>
+      <button id="btn-playlist" title="nova playlist">+ playlist</button>
     </nav>
+  </aside>
+
+  <header class="toolbar">
+    <span id="count" class="count"></span>
+    <div class="tools">
+      <button id="btn-sort" class="mini" title="mudar a ordenação">ordem: manual</button>
+      <button id="btn-fav" class="box" title="mostrar só favoritos">★</button>
+      <input id="search" class="box search" type="text" placeholder="Buscar  /" autocomplete="off" spellcheck="false" aria-label="buscar">
+    </div>
   </header>
 
-  <div class="toolbar">
-    <div id="tabs" class="tabs" role="tablist"></div>
-    <button id="btn-sort" class="mini" title="mudar a ordenação">ordem: manual</button>
-  </div>
-
   <main>
+    <div id="home" class="home" hidden></div>
     <div id="grid" class="grid"></div>
     <section id="view" class="view" hidden></section>
     <div id="empty" class="empty" hidden>
@@ -42,28 +45,12 @@
     </div>
   </main>
 
-  <footer class="hints">
-    <span><kbd>espaço</kbd> play/pause</span>
-    <span><kbd>←</kbd> <kbd>→</kbd> anterior/próxima</span>
-    <span><kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd> ±10s</span>
-    <span><kbd>0</kbd>-<kbd>9</kbd> pular para %</span>
-    <span><kbd>↑</kbd> <kbd>↓</kbd> volume</span>
-    <span><kbd>m</kbd> mudo</span>
-    <span><kbd>/</kbd> buscar</span>
-    <span><kbd>f</kbd> favorito</span>
-    <span><kbd>s</kbd> aleatório</span>
-    <span><kbd>r</kbd> repetir</span>
-    <span><kbd>q</kbd> fila</span>
-    <span><kbd>g</kbd> ir ao álbum</span>
-    <span><kbd>esc</kbd> voltar</span>
-  </footer>
-
   <div id="drop" class="drop"><span>solte aqui</span></div>
   <div id="toast" class="toast" hidden></div>
 
   <aside id="queue" class="queue" hidden>
     <div class="q-head">
-      <span>fila</span>
+      <span>A seguir</span>
       <span class="q-actions">
         <button id="q-save" class="mini" title="salvar como playlist">salvar</button>
         <button id="q-clear" class="mini" title="limpar a seguir">limpar</button>
