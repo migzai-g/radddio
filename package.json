@@ -2,7 +2,7 @@
   "name": "radddio",
   "productName": "radddio",
   "version": "1.6.0",
-  "description": "Player minimalista para guardar suas rádios, mixes e álbuns, com estética monkeytype",
+  "description": "Player de música para Linux com álbuns, mixes e rádios ao vivo, e app Android com modo offline",
   "main": "main.js",
   "license": "MIT",
   "scripts": {

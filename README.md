@@ -1,6 +1,6 @@
 # radddio
 
-App desktop minimalista (Linux) para guardar suas rádios e mixes, com capa. Visual de biblioteca estilo Spotify, mas em preto fosco, blocos colados por linhas de 1px e um único acento amarelo, no espírito do [Monkeytype](https://monkeytype.com) e de um desktop tiling.
+Player de música para Linux que guarda seus álbuns, mixes e rádios ao vivo, com capa. A interface é escura e quente, num clima de madrugada lo-fi: acento âmbar, granulado de filme, barra lateral e player flutuante. Tem também um [app para Android](ANDROID.md), que toca a biblioteca do PC e funciona offline.
 
 Você **arrasta** músicas (ou pastas) para dentro, o radddio guarda uma cópia, e dá para renomear, reordenar e colocar imagem em cada item.
 
@@ -61,7 +61,7 @@ Se recebeu os arquivos num zip, extraia por cima da pasta:
 
 ```bash
 cd /caminho/para/radddio
-unzip -o ~/Downloads/radddio-v1.1.zip
+unzip -o ~/Downloads/radddio-v1.6.zip
 ```
 
 Depois feche o radddio por completo (`pkill -f radddio`) e abra de novo. O app só aceita uma janela: se a versão antiga continuar aberta, abrir outra vez apenas traz essa janela para a frente.
