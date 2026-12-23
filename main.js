@@ -4,6 +4,7 @@ const path = require("path");
 const os = require("os");
 const { createLib } = require("./lib");
 const { createWatcher } = require("./watch");
+const { createServer } = require("./server");
 
 app.setName("radddio");
 if (process.platform === "linux") app.setDesktopName("radddio.desktop");
@@ -90,6 +91,16 @@ ipcMain.handle("lib:pickCover", async (e) => {
 
 ipcMain.handle("lib:deleteAsset", (_e, p) => lib.deleteAsset(p));
 
+/* ---------- celular ---------- */
+// RADDDIO_PORT=0 desliga o acesso pelo celular
+function startServer() {
+  const port = Number(process.env.RADDDIO_PORT ?? 4747);
+  if (!port) return;
+  const server = createServer(lib);
+  server.on("error", (e) => console.error("acesso pelo celular indisponível:", e.message));
+  server.listen(port, "127.0.0.1");
+}
+
 /* ---------- janela ---------- */
 function createWindow() {
   const iconPath = path.join(__dirname, "build", "icon.png");
@@ -121,6 +132,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     createWindow();
+    startServer();
   });
   app.on("window-all-closed", () => app.quit());
 }

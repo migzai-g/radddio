@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; media-src 'self' https:; script-src 'self'">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>radddio</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <button id="back" aria-label="voltar" hidden>‹</button>
+      <span class="logo">radddio</span>
+      <input id="search" type="search" placeholder="buscar" autocomplete="off" aria-label="buscar">
+    </div>
+    <nav id="tabs"></nav>
+  </header>
+
+  <main id="main"></main>
+
+  <footer id="player" hidden>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="posição">
+    <div class="now">
+      <div id="p-cover" class="cover"></div>
+      <div class="info">
+        <div id="p-name"></div>
+        <div id="p-sub" class="sub"></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="shuffle">aleat.</button>
+      <button id="prev" aria-label="anterior">⏮&#xFE0E;</button>
+      <button id="toggle" aria-label="tocar ou pausar">▶&#xFE0E;</button>
+      <button id="next" aria-label="próxima">⏭&#xFE0E;</button>
+      <button id="repeat">repetir</button>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
