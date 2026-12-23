@@ -81,6 +81,17 @@ cat ~/.local/bin/radddio
 - Painel "A seguir" à direita (`q` abre e fecha; começa aberto em janelas a partir de 1200px).
 - Player flutuante na parte de baixo.
 
+## Nicotine+ (v1.3)
+
+Com o radddio aberto, o que o [Nicotine+](https://nicotine-plus.org) terminar de baixar entra sozinho na biblioteca: uma pasta vira álbum. A pasta vigiada é `~/Músicas`. Para usar outra, defina a variável `RADDDIO_WATCH` (no fish: `set -Ux RADDDIO_WATCH /caminho`) e entre de novo na sessão.
+
+- A importação acontece depois de uns 2 minutos sem mudanças na pasta.
+- O que já estava lá na primeira abertura não é importado (use **+ pasta**).
+- O radddio guarda uma cópia; o original continua na pasta do Nicotine+.
+- Se faixas chegarem depois de o álbum ter sido importado, use **+ faixas**.
+
+Baixe apenas o que você tem o direito de baixar.
+
 ## Como usar
 
 | ação | como |

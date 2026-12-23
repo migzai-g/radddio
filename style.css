@@ -567,3 +567,74 @@ body.panel .player { right: 316px; }
 @media (max-width: 1350px) { body.panel .p-vol > span, #p-speed, #p-sleep { display: none; } .hero-next { display: none; } }
 @media (max-width: 1199px) { body.panel { padding-right: 0; } body.panel .player { right: 16px; } }
 @media (max-width: 760px) { body { padding-left: 170px; } .side { width: 170px; } .player { left: 182px; } .side nav { grid-template-columns: 1fr; } }
+
+/* ---------- tema "madrugada": lo-fi, névoa e sinal de rádio ---------- */
+:root {
+  --bg: #0a0a0a;
+  --surface: #12110f;
+  --line: #1e1c19;
+  --line-2: #33302a;
+  --text: #cbc6ba;
+  --sub: #7d776c;
+  --accent: #d8a548;
+  --moss: #7f8c69;
+}
+
+/* granulado de filme por cima de tudo */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  opacity: .07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.side { border-right: 1px solid var(--line); }
+.logo { color: var(--accent); letter-spacing: 3px; }
+.tabs button.on, .side-pl button.on { background: var(--surface); color: var(--text); box-shadow: inset 2px 0 var(--accent); }
+
+header.toolbar { border-bottom: 1px solid var(--line); }
+
+.cover::after { background: rgba(10, 10, 10, .4); }
+.cover:not(:has(img)) { background: linear-gradient(#1d1c19, #12110f 60%, #0b0b0a); }
+.cover .letter { color: var(--sub); font-weight: 400; }
+
+.card { border: 1px solid var(--line); transition: border-color .15s; }
+.card:hover { border-color: var(--line-2); }
+.card.active, .card.cover-target { border-color: var(--accent); }
+
+.home h1 { font-weight: 400; color: var(--text); }
+.home h2 { font-weight: 400; color: var(--sub); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.hero { border: 1px solid var(--line-2); background: var(--surface); }
+.trow.active { background: var(--surface); box-shadow: inset 2px 0 var(--accent); }
+
+.player { border: 1px solid var(--line-2); background: rgba(14, 13, 11, .97); box-shadow: 0 10px 30px #000; }
+.p-status::before { content: "~ "; color: var(--moss); }
+
+@media (prefers-reduced-motion: reduce) { .cover img, .card { transition: none; } }
+
+/* capas sempre dentro do quadrado */
+.card { padding: 8px; }
+.cover, .rows .tile .cover, .p-cover, .v-cover { border-radius: 0; overflow: hidden; }
+.cover, .p-cover, .v-cover { position: relative; }
+.cover img, .p-cover img, .v-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover { width: 100%; min-height: 0; }
+.hero > .cover { width: 120px; }
+.rows .tile .cover { width: 46px; }
+.caption { padding: 8px 0 0; }
+
+/* rolagem fina, sem setas */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-2); }
+::-webkit-scrollbar-thumb:hover { background: var(--sub); }
+::-webkit-scrollbar-button { display: none; }
+
+/* menu ⋯ */
+.tile-actions .more, .t-actions .more { font-size: 15px; line-height: 1; padding: 4px 9px; }
+.menu { position: fixed; z-index: 40; display: flex; flex-direction: column; min-width: 190px; padding: 4px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 8px 24px #000; }
+.menu button { text-align: left; padding: 6px 10px; border-radius: 0; color: var(--text); }
+.menu button:hover, .menu button:focus-visible { background: var(--line); }
+.menu .del { color: var(--error); }

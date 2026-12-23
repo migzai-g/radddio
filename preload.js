@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("api", {
   pickCover: () => ipcRenderer.invoke("lib:pickCover"),
   coverFromPath: (p) => ipcRenderer.invoke("lib:coverFromPath", p),
   deleteAsset: (p) => ipcRenderer.invoke("lib:deleteAsset", p),
+  watchScan: () => ipcRenderer.invoke("watch:scan"),
   pathFor: (file) => webUtils.getPathForFile(file),
   onProgress: (cb) => ipcRenderer.on("lib:progress", (_e, p) => cb(p)),
 });

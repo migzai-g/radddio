@@ -93,6 +93,34 @@
     return b;
   }
 
+  function menuBtn(entries) {
+    const open = (x, y) => {
+      document.querySelector(".menu")?.remove();
+      const m = h("div", "menu");
+      const close = () => {
+        m.remove();
+        removeEventListener("pointerdown", outside, true);
+        removeEventListener("keydown", onKey, true);
+        removeEventListener("wheel", close, true);
+      };
+      const outside = (e) => { if (!m.contains(e.target)) close(); };
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+      for (const [label, fn, cls] of entries) m.appendChild(hbtn(label, "", () => { close(); fn(); }, cls));
+      document.body.appendChild(m);
+      m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + "px";
+      m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + "px";
+      addEventListener("pointerdown", outside, true);
+      addEventListener("keydown", onKey, true);
+      addEventListener("wheel", close, true);
+    };
+    const b = hbtn("⋯", "mais opções (ou botão direito)", () => {
+      const r = b.getBoundingClientRect();
+      open(r.left, r.bottom + 4);
+    }, "more");
+    b.openAt = open;
+    return b;
+  }
+
   function toast(msg) {
     const t = $("toast");
     t.textContent = msg;
@@ -414,18 +442,17 @@
         else active ? toggle() : playContext(order, it.id, null);
       });
 
+      const ids = () => itemTracks(it).map((p) => p.pid);
+      const more = menuBtn([
+        [it.fav ? "tirar dos favoritos" : "favoritar", () => toggleFavItem(it)],
+        ["tocar a seguir", () => enqueue(ids())],
+        ...(it.kind !== "playlist" ? [["adicionar à playlist", () => addToPlaylist(ids())]] : []),
+        ["escolher capa", () => chooseCover(it)],
+        ["remover", () => remove(it.id), "del"],
+      ]);
       const actions = h("div", "tile-actions");
-      actions.append(
-        hbtn(it.fav ? "★" : "☆", "favorito", () => toggleFavItem(it), "fav" + (it.fav ? " on" : "")),
-        hbtn("fila", "tocar a seguir", () => enqueue(itemTracks(it).map((p) => p.pid))),
-      );
-      if (it.kind !== "playlist") {
-        actions.append(hbtn("+pl", "adicionar a uma playlist", () => addToPlaylist(itemTracks(it).map((p) => p.pid))));
-      }
-      actions.append(
-        hbtn("capa", "escolher capa", () => chooseCover(it)),
-        hbtn("remover", "remover", () => remove(it.id), "del"),
-      );
+      actions.append(more);
+      cover.addEventListener("contextmenu", (e) => { e.preventDefault(); more.openAt(e.clientX, e.clientY); });
       cover.appendChild(actions);
       if (container) {
         cover.appendChild(hbtn(playing ? "❚❚" : "▶", "tocar", () => (active ? toggle() : playOwner(it)), "playbtn"));
@@ -550,21 +577,17 @@
 
       const dur = h("div", "t-dur", p.rec.dur ? fmt(p.rec.dur) : "");
 
+      const more = menuBtn([
+        [p.rec.fav ? "tirar dos favoritos" : "favoritar", () => toggleFavRec(p.rec)],
+        ["tocar a seguir", () => enqueue([p.pid])],
+        ["adicionar à playlist", () => addToPlaylist([p.pid])],
+        ...(it.kind === "album"
+          ? [["renomear", () => startRename(title, p.rec, p)], ["apagar faixa", () => removeTrack(it, p.pid), "del"]]
+          : [["tirar da playlist", () => removeFromPlaylist(it, p.pid), "del"]]),
+      ]);
       const act = h("div", "t-actions");
-      act.append(
-        hbtn(p.rec.fav ? "★" : "☆", "favorito", () => toggleFavRec(p.rec), "fav" + (p.rec.fav ? " on" : "")),
-        hbtn("fila", "tocar a seguir", () => enqueue([p.pid])),
-        hbtn("+pl", "adicionar a uma playlist", () => addToPlaylist([p.pid])),
-      );
-      if (it.kind === "album") {
-        act.append(
-          hbtn("✎", "renomear", () => startRename(title, p.rec, p)),
-          hbtn("×", "apagar faixa", () => removeTrack(it, p.pid), "del"),
-        );
-      } else {
-        act.append(hbtn("×", "tirar da playlist", () => removeFromPlaylist(it, p.pid), "del"));
-      }
-
+      act.append(more);
+      row.addEventListener("contextmenu", (e) => { e.preventDefault(); more.openAt(e.clientX, e.clientY); });
       row.append(num, main, dur, act);
       row.addEventListener("dblclick", (e) => {
         if (e.target.closest("button, [contenteditable='true']")) return;
@@ -1474,5 +1497,12 @@
     toggleQueue(innerWidth >= 1200);
     render();
     probeDurations();
+
+    // downloads do Nicotine+
+    const check = async () => {
+      try { await addNew(await window.api.watchScan()); } catch (e) { console.error(e); }
+    };
+    check();
+    setInterval(check, 15000);
   })();
 })();

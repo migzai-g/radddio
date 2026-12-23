@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { createLib } = require("./lib");
+const { createWatcher } = require("./watch");
 
 app.setName("radddio");
 if (process.platform === "linux") app.setDesktopName("radddio.desktop");
@@ -22,6 +23,14 @@ const lib = createLib(DATA, {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send("lib:progress", p);
   },
 });
+
+const watcher = createWatcher({
+  dir: process.env.RADDDIO_WATCH || path.join(os.homedir(), "Músicas"),
+  stateFile: path.join(DATA, "watched.json"),
+  audio: lib.AUDIO,
+  importPaths: lib.importPaths,
+});
+ipcMain.handle("watch:scan", () => watcher.scan());
 
 const exts = (set) => [...set].map((x) => x.slice(1));
 
