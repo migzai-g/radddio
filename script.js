@@ -93,6 +93,40 @@
     return b;
   }
 
+  /* ---------- ícones (svg, grade 24x24) ---------- */
+  const fill = (d) => `<path fill="currentColor" stroke="none" d="${d}"/>`;
+  const HEART = "M12 20.5s-8.5-4.9-8.5-11.1A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.8c0 6.2-8.5 11.1-8.5 11.1z";
+  const ICONS = {
+    play: fill("M8 5.6v12.8a1 1 0 0 0 1.5.86l10.4-6.4a1 1 0 0 0 0-1.72L9.500 4.74A1 1 0 0 0 8 5.6z"),
+    pause: fill("M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"),
+    prev: fill("M6 5h2.500v14H6zM19 5.8v12.4a.8.8 0 0 1-1.25.66l-9-6.2a.8.8 0 0 1 0-1.32l9-6.2A.8.8 0 0 1 19 5.8z"),
+    next: fill("M15.500 5H18v14h-2.500zM5 5.8v12.4a.8.8 0 0 0 1.25.66l9-6.2a.8.8 0 0 0 0-1.32l-9-6.2A.8.8 0 0 0 5 5.8z"),
+    heart: `<path d="${HEART}"/>`,
+    heartOn: `<path fill="currentColor" d="${HEART}"/>`,
+    more: fill("M3.5 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0zM10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0zM16.500 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0z"),
+    open: '<path d="M9 5l7 7-7 7"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  };
+  function icon(name, cls) {
+    const s = document.createElement("span");
+    s.className = "ic" + (cls ? " " + cls : "");
+    s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+    return s;
+  }
+  const setIcon = (el, name) => el.replaceChildren(icon(name));
+  function ibtn(name, title, fn, cls) {
+    const b = hbtn("", title, fn, cls);
+    b.setAttribute("aria-label", title);
+    setIcon(b, name);
+    return b;
+  }
+
+  setIcon($("p-prev"), "prev");
+  setIcon($("p-next"), "next");
+  setIcon($("p-toggle"), "play");
+  setIcon($("btn-fav"), "heart");
+  setIcon($("q-close"), "close");
+
   function menuBtn(entries) {
     const open = (x, y) => {
       document.querySelector(".menu")?.remove();
@@ -113,7 +147,7 @@
       addEventListener("keydown", onKey, true);
       addEventListener("wheel", close, true);
     };
-    const b = hbtn("⋯", "mais opções (ou botão direito)", () => {
+    const b = ibtn("more", "mais opções (ou botão direito)", () => {
       const r = b.getBoundingClientRect();
       open(r.left, r.bottom + 4);
     }, "more");
@@ -393,7 +427,7 @@
         h("span", "t-sub", [c.artist, c.album].filter(Boolean).join(", ")));
       const acts = h("div", "v-actions");
       if (c.item.kind === "album") acts.appendChild(hbtn("abrir álbum", "abrir álbum", goToCurrentAlbum, "box primary"));
-      acts.appendChild(hbtn(c.item.fav ? "♥" : "♡", "favorito", () => toggleFavItem(c.item), "box"));
+      acts.appendChild(ibtn(c.item.fav ? "heartOn" : "heart", "favorito", () => toggleFavItem(c.item), "box fav-btn" + (c.item.fav ? " fav on" : "")));
       info.appendChild(acts);
       const art = h("div", "cover");
       if (c.cover) { const img = h("img"); img.src = fileUrl(c.cover); img.alt = ""; art.appendChild(img); }
@@ -434,7 +468,8 @@
       const container = hasTracks(it);
       const playing = active && !audio.paused;
       const cover = coverNode(it);
-      const glyph = h("div", "glyph", container ? "›" : playing ? "❚❚" : "▶");
+      const glyph = h("div", "glyph");
+      setIcon(glyph, container ? "open" : playing ? "pause" : "play");
       cover.appendChild(glyph);
       cover.addEventListener("click", (e) => {
         if (e.target.closest(".tile-actions, .playbtn")) return;
@@ -455,7 +490,7 @@
       cover.addEventListener("contextmenu", (e) => { e.preventDefault(); more.openAt(e.clientX, e.clientY); });
       cover.appendChild(actions);
       if (container) {
-        cover.appendChild(hbtn(playing ? "❚❚" : "▶", "tocar", () => (active ? toggle() : playOwner(it)), "playbtn"));
+        cover.appendChild(ibtn(playing ? "pause" : "play", "tocar", () => (active ? toggle() : playOwner(it)), "playbtn"));
       }
 
       const caption = h("div", "caption");
@@ -466,8 +501,9 @@
         startRename(name, it);
       });
       const kind = h("div", "kind");
-      const mark = active ? (audio.paused ? "❚❚ " : "● ") : "";
-      kind.textContent = mark + (it.fav ? "★ " : "") + kindText(it);
+      if (active) kind.appendChild(icon(audio.paused ? "pause" : "play"));
+      if (it.fav) kind.appendChild(icon("heartOn"));
+      kind.append(kindText(it));
       caption.append(name, kind);
 
       card.append(cover, caption);
@@ -561,10 +597,11 @@
       row.dataset.pid = p.pid;
 
       const num = h("div", "t-num");
-      num.append(
-        h("span", "n", playingRow ? (audio.paused ? "❚❚" : "●") : String(i + 1)),
-        h("span", "g", playingRow && !audio.paused ? "❚❚" : "▶"),
-      );
+      const n = h("span", "n", playingRow ? undefined : String(i + 1));
+      if (playingRow) setIcon(n, audio.paused ? "pause" : "play");
+      const g = h("span", "g");
+      setIcon(g, playingRow && !audio.paused ? "pause" : "play");
+      num.append(n, g);
       num.addEventListener("click", () => playTrackIn(it, p.pid));
 
       const main = h("div", "t-main");
@@ -862,7 +899,7 @@
       const sub = [p.artist, p.album].filter(Boolean).join(" · ");
       if (sub) m.appendChild(h("div", "q-sub", sub));
       r.appendChild(m);
-      if (onRemove) r.appendChild(hbtn("×", "tirar da fila", onRemove));
+      if (onRemove) r.appendChild(ibtn("close", "tirar da fila", onRemove));
       r.addEventListener("click", onClick);
       body.appendChild(r);
     };
@@ -1059,9 +1096,10 @@
     const c = cur();
     const parts = [];
     if (c && c.artist) parts.push(c.artist);
-    if (statusText) parts.push((c && c.rec.fav ? "★ " : "") + statusText);
+    if (statusText) parts.push(statusText);
     const el = $("p-status");
     el.textContent = parts.join(" · ");
+    if (c && c.rec.fav) el.prepend(icon("heartOn"));
     el.classList.toggle("err", statusErr);
   }
 
@@ -1225,12 +1263,12 @@
 
   audio.addEventListener("playing", () => {
     setStatus(cur()?.live ? "ao vivo" : "tocando");
-    $("p-toggle").textContent = "pause";
+    setIcon($("p-toggle"), "pause");
     render();
   });
   audio.addEventListener("pause", () => {
     if (currentId && !audio.ended) setStatus("pausado");
-    $("p-toggle").textContent = "play";
+    setIcon($("p-toggle"), "play");
     rememberPosition();
     render();
   });
@@ -1491,7 +1529,7 @@
       }
       applySpeed();
       setStatus("pausado");
-      $("p-toggle").textContent = "play";
+      setIcon($("p-toggle"), "play");
       updatePlayer();
     }
     toggleQueue(innerWidth >= 1200);

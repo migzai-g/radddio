@@ -638,3 +638,25 @@ header.toolbar { border-bottom: 1px solid var(--line); }
 .menu button { text-align: left; padding: 6px 10px; border-radius: 0; color: var(--text); }
 .menu button:hover, .menu button:focus-visible { background: var(--line); }
 .menu .del { color: var(--error); }
+
+/* ---------- ícones: mesmo tamanho e sempre centralizados ---------- */
+.ic { display: inline-flex; flex: none; width: 16px; height: 16px; vertical-align: -3px; }
+.ic svg { width: 100%; height: 100%; }
+.kind .ic, .p-status .ic { width: 11px; height: 11px; vertical-align: -1px; margin-right: 5px; }
+
+#p-prev, #p-next, #p-toggle, #btn-fav, #q-close, .fav-btn, .playbtn, .q-row button,
+.tile-actions .more, .t-actions .more {
+  display: inline-grid; place-items: center; flex: none; padding: 0; width: 30px; height: 30px; line-height: 0;
+}
+#p-prev .ic, #p-next .ic { width: 20px; height: 20px; }
+#p-toggle { width: 38px; height: 38px; border-radius: 50%; }
+#p-toggle .ic, .glyph .ic { width: 20px; height: 20px; }
+#btn-fav, .fav-btn { width: 34px; height: 32px; }
+.fav-btn.on, #btn-fav.on { background: var(--surface); color: var(--accent); border-color: var(--accent); }
+.t-num .n .ic, .t-num .g .ic { width: 14px; height: 14px; }
+
+/* "A seguir" alinhado com as faixas */
+.hero-next { align-items: stretch; gap: 2px; }
+.hero-next > * { padding: 4px 8px; line-height: 1.5; }
+.fav-btn { border: 1px solid var(--line-2); }
+.fav-btn:hover { border-color: var(--sub); }
