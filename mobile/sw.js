@@ -1,14 +1,16 @@
 "use strict";
 // Offline: o app e a lista ficam guardados; músicas só quando o usuário manda baixar.
-const SHELL = "radddio-app";
+const SHELL = "radddio-app-2";
 const DATA = "radddio-dados";     // lista e capas
 const MEDIA = "radddio-baixados"; // faixas (quem grava é o app.js)
-const FILES = ["/", "/app.js", "/app.css", "/manifest.webmanifest", "/icon.png", "/icon-192.png"];
+const FILES = ["/", "/style.css", "/script.js", "/adapter.js", "/mobile.css", "/manifest.webmanifest", "/icon.png", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.delete("radddio-app").then(() => self.clients.claim()));
+});
 
 // tenta o PC; se ele não responder, usa a cópia guardada (marcada com X-Offline)
 async function networkFirst(request, name) {

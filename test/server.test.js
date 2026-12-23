@@ -33,6 +33,10 @@ test("servidor do celular: biblioteca, range e limites de acesso", async (t) => 
   const api = await get("/api/library");
   assert.strictEqual(api.status, 200);
   assert.ok(!api.body.includes(dir), "não expõe caminhos do disco");
+  assert.strictEqual(JSON.parse(api.body)[0].file, "/media/a");
+  const page = await get("/");
+  assert.ok(page.body.includes('src="adapter.js"') && page.body.includes('href="mobile.css"'));
+  assert.ok(!page.body.includes("file:"), "CSP do celular não libera file:");
 
   const part = await get("/media/a", { range: "bytes=2-5" });
   assert.strictEqual(part.status, 206);

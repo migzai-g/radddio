@@ -15,6 +15,7 @@
     ["file", "faixas"],
     ["stream", "streams"],
     ["recent", "recentes"],
+    ...(window.api.readOnly ? [["down", "baixados"]] : []),
   ];
   const SORTS = [
     ["manual", "manual"],
@@ -25,6 +26,9 @@
 
   const $ = (id) => document.getElementById(id);
   const grid = $("grid");
+  // no celular (mobile/adapter.js) a biblioteca é somente leitura e existe o modo offline
+  const RO = !!window.api.readOnly;
+  const canPlay = (id) => P.has(id) && (window.api.available?.(P.get(id)) ?? true);
   const audio = new Audio();
   audio.preload = "metadata";
 
@@ -66,7 +70,7 @@
 
   /* ---------- utilidades ---------- */
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const fileUrl = (p) => "file://" + p.split("/").map(encodeURIComponent).join("/");
+  const fileUrl = window.api.fileUrl || ((p) => "file://" + p.split("/").map(encodeURIComponent).join("/"));
   const find = (id) => items.find((x) => x.id === id);
   const cur = () => P.get(currentId) || null;
   const persist = () => window.api.save(items);
@@ -274,6 +278,7 @@
   function visibleItems() {
     const list = items.filter((it) => {
       if (state.tab === "recent") { if (!it.last) return false; }
+      else if (state.tab === "down") { if (!window.api.isDown(it, itemTracks(it))) return false; }
       else if (!["all", "home"].includes(state.tab) && it.kind !== state.tab) return false;
       if (onlyFav && !isFav(it)) return false;
       if (query && !searchText(it).includes(query)) return false;
@@ -352,7 +357,7 @@
     const box = $("tabs");
     box.innerHTML = "";
     for (const [key, label] of TABS) {
-      const n = key === "all" ? items.length : key === "recent" ? items.filter((x) => x.last).length : items.filter((x) => x.kind === key).length;
+      const n = key === "all" ? items.length : key === "recent" ? items.filter((x) => x.last).length : key === "down" ? items.filter((x) => window.api.isDown(x, itemTracks(x))).length : items.filter((x) => x.kind === key).length;
       const b = h("button", state.tab === key ? "on" : "", label);
       b.type = "button";
       b.setAttribute("role", "tab");
@@ -427,7 +432,7 @@
         h("span", "t-sub", [c.artist, c.album].filter(Boolean).join(", ")));
       const acts = h("div", "v-actions");
       if (c.item.kind === "album") acts.appendChild(hbtn("abrir álbum", "abrir álbum", goToCurrentAlbum, "box primary"));
-      acts.appendChild(ibtn(c.item.fav ? "heartOn" : "heart", "favorito", () => toggleFavItem(c.item), "box fav-btn" + (c.item.fav ? " fav on" : "")));
+      if (!RO) acts.appendChild(ibtn(c.item.fav ? "heartOn" : "heart", "favorito", () => toggleFavItem(c.item), "box fav-btn" + (c.item.fav ? " fav on" : "")));
       info.appendChild(acts);
       const art = h("div", "cover");
       if (c.cover) { const img = h("img"); img.src = fileUrl(c.cover); img.alt = ""; art.appendChild(img); }
@@ -461,7 +466,7 @@
     vis.forEach((it) => {
       const active = isActiveItem(it);
       const card = h("div", `card ${it.kind}` + (active ? " active" : ""));
-      card.draggable = !f; // reordenar só sem filtro nem ordenação, para não bagunçar a ordem
+      card.draggable = !f && !RO; // reordenar só sem filtro nem ordenação, para não bagunçar a ordem
       card.tabIndex = 0;
       card.dataset.id = it.id;
 
@@ -478,7 +483,10 @@
       });
 
       const ids = () => itemTracks(it).map((p) => p.pid);
-      const more = menuBtn([
+      const more = menuBtn(RO ? [
+        ["tocar a seguir", () => enqueue(ids())],
+        ...window.api.entries(it, itemTracks(it), render),
+      ] : [
         [it.fav ? "tirar dos favoritos" : "favoritar", () => toggleFavItem(it)],
         ["tocar a seguir", () => enqueue(ids())],
         ...(it.kind !== "playlist" ? [["adicionar à playlist", () => addToPlaylist(ids())]] : []),
@@ -571,12 +579,15 @@
       hbtn("aleatório", "tocar embaralhado", () => playOwner(it, true), "box"),
       hbtn("+ fila", "tocar a seguir", () => enqueue(list.map((p) => p.pid)), "box"),
     );
+    if (RO) acts.append(...window.api.entries(it, list, render).map(([label, fn]) => hbtn(label, label, fn, "box")));
+    else {
     if (it.kind === "album") acts.append(hbtn("+ faixas", "acrescentar faixas ao álbum", () => pickTracksInto(it), "box"));
     acts.append(
       hbtn("+ playlist", "adicionar tudo a uma playlist", () => addToPlaylist(list.map((p) => p.pid)), "box"),
       hbtn("capa", "escolher capa", () => chooseCover(it), "box"),
       hbtn("remover", "remover", () => remove(it.id), "box danger"),
     );
+    }
     info.appendChild(acts);
     head.append(cv, info);
     box.appendChild(head);
@@ -589,10 +600,10 @@
     }
 
     const ol = h("div", "tracks");
-    const canReorder = true;
+    const canReorder = !RO;
     list.forEach((p, i) => {
       const playingRow = p.pid === currentId;
-      const row = h("div", "trow" + (playingRow ? " active" : ""));
+      const row = h("div", "trow" + (playingRow ? " active" : "") + (canPlay(p.pid) ? "" : " off"));
       row.draggable = canReorder;
       row.dataset.pid = p.pid;
 
@@ -614,7 +625,7 @@
 
       const dur = h("div", "t-dur", p.rec.dur ? fmt(p.rec.dur) : "");
 
-      const more = menuBtn([
+      const more = menuBtn(RO ? [["tocar a seguir", () => enqueue([p.pid])]] : [
         [p.rec.fav ? "tirar dos favoritos" : "favoritar", () => toggleFavRec(p.rec)],
         ["tocar a seguir", () => enqueue([p.pid])],
         ["adicionar à playlist", () => addToPlaylist([p.pid])],
@@ -626,7 +637,10 @@
       act.append(more);
       row.addEventListener("contextmenu", (e) => { e.preventDefault(); more.openAt(e.clientX, e.clientY); });
       row.append(num, main, dur, act);
-      row.addEventListener("dblclick", (e) => {
+      if (RO) row.addEventListener("click", (e) => {
+        if (!e.target.closest("button, .t-num")) playTrackIn(it, p.pid);
+      });
+      else row.addEventListener("dblclick", (e) => {
         if (e.target.closest("button, [contenteditable='true']")) return;
         playTrackIn(it, p.pid);
       });
@@ -668,6 +682,7 @@
 
   // obj: item ou faixa de álbum; p: a faixa tocável correspondente (para atualizar o player)
   function startRename(el, obj, p) {
+    if (RO) return;
     el.contentEditable = "true";
     el.focus();
     document.getSelection().selectAllChildren(el);
@@ -1172,8 +1187,8 @@
   }
 
   function neighbor(dir) {
-    const list = ctx.filter((id) => P.has(id));
-    if (!list.length) return order[0] || null;
+    const list = ctx.filter((id) => canPlay(id) || id === ctxCursor);
+    if (!list.length) return order.find(canPlay) || null;
     if (state.shuffle && dir > 0 && list.length > 1) {
       let id;
       do { id = list[Math.floor(Math.random() * list.length)]; } while (id === currentId);
@@ -1189,7 +1204,7 @@
       while (upNext.length) {
         const id = upNext.shift();
         saveState();
-        if (P.has(id)) return playItem(id, { fromQueue: true });
+        if (canPlay(id)) return playItem(id, { fromQueue: true });
       }
     }
     if (dir < 0) {
@@ -1461,6 +1476,42 @@
     }
   });
 
+  /* ---------- celular ---------- */
+  if (RO) {
+    const tell = () => {
+      const c = cur();
+      window.api.nowPlaying(c && {
+        title: c.name, artist: c.artist, album: c.album, cover: c.cover, playing: !audio.paused,
+        position: audio.currentTime || 0, duration: c.live || !isFinite(audio.duration) ? 0 : audio.duration,
+      });
+    };
+    for (const ev of ["playing", "pause", "seeked", "loadedmetadata", "emptied"]) audio.addEventListener(ev, tell);
+    window.api.controls({
+      play: () => audio.paused && toggle(),
+      pause: () => audio.pause(),
+      prev: () => step(-1),
+      next: () => step(1),
+      seek: (s) => { if (isFinite(audio.duration)) audio.currentTime = s; },
+      // botão voltar do Android; false = pode sair do app
+      back: () => {
+        const menu = document.querySelector(".menu");
+        const dialog = document.querySelector("dialog[open]");
+        if (menu) menu.remove();
+        else if (dialog) dialog.close();
+        else if (!$("queue").hidden) toggleQueue(false);
+        else if (view) closeView();
+        else if (state.tab !== "home") setTab("home");
+        else return false;
+        return true;
+      },
+      reload: async () => {
+        items = await window.api.load();
+        rebuild();
+        render();
+      },
+    });
+  }
+
   /* ---------- durações em segundo plano ---------- */
   // tags não trazem a duração; lemos os metadados das faixas de álbum uma vez e guardamos
   let probing = false;
@@ -1480,7 +1531,7 @@
   }
 
   async function probeDurations() {
-    if (probing) return;
+    if (probing || RO) return;
     probing = true;
     try {
       const a = new Audio();

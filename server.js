@@ -17,32 +17,44 @@ const MIME = {
 };
 
 const APP = path.join(__dirname, "mobile");
+const root = (f) => path.join(__dirname, f);
 // lista fechada: nada fora daqui é servido como arquivo do app
 const STATIC = {
-  "/": path.join(APP, "index.html"),
-  "/app.js": path.join(APP, "app.js"),
-  "/app.css": path.join(APP, "app.css"),
+  // a mesma interface do desktop
+  "/style.css": root("style.css"),
+  "/script.js": root("script.js"),
+  // o que é só do celular
+  "/adapter.js": path.join(APP, "adapter.js"),
+  "/mobile.css": path.join(APP, "mobile.css"),
   "/sw.js": path.join(APP, "sw.js"),
   "/manifest.webmanifest": path.join(APP, "manifest.webmanifest"),
-  "/icon.png": path.join(__dirname, "build", "icon.png"),
+  "/icon.png": root("build/icon.png"),
   "/icon-192.png": path.join(APP, "icon-192.png"),
 };
+
+const CSP = "default-src 'self'; img-src 'self' data:; media-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'";
+
+// o index.html do desktop, com os ajustes de celular
+async function mobilePage() {
+  const html = await fs.promises.readFile(root("index.html"), "utf8");
+  return html
+    .replace(/content="default-src[^"]*"/, `content="${CSP}"`)
+    .replace('initial-scale=1"', 'initial-scale=1, viewport-fit=cover">\n  <meta name="theme-color" content="#0a0a0a"')
+    .replace("</head>", '  <link rel="manifest" href="manifest.webmanifest">\n  <link rel="stylesheet" href="mobile.css">\n</head>')
+    .replace('<script src="script.js"></script>', '<script src="adapter.js"></script>\n  <script src="script.js"></script>');
+}
 
 // recusa outros nomes de host (proteção contra DNS rebinding)
 const hostOk = (host) => /^(127\.0\.0\.1|localhost|[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net)(:\d+)?$/i.test(host || "");
 
-// transforma a biblioteca no que o celular precisa, sem caminhos do disco
+// a biblioteca no formato do desktop, trocando caminhos do disco por endereços
 function publicLibrary(items) {
-  const cover = (it) => (it.cover ? "/cover/" + encodeURIComponent(it.id) : "");
   return items.map((it) => {
-    const o = { id: it.id, kind: it.kind, name: it.name, artist: it.artist || "", cover: cover(it), fav: !!it.fav };
-    if (it.kind === "album") {
-      o.year = it.year || "";
-      o.tracks = it.tracks.map((t) => ({ id: t.id, name: t.name, artist: t.artist || "", dur: t.dur || 0 }));
-    }
-    if (it.kind === "playlist") o.refs = it.refs;
-    if (it.kind === "file") o.dur = it.dur || 0;
-    if (it.kind === "stream") o.url = it.url;
+    const id = encodeURIComponent(it.id);
+    const o = { ...it, cover: it.cover ? "/cover/" + id : "" };
+    if (it.kind === "file") o.file = "/media/" + id;
+    else delete o.file;
+    if (it.kind === "album") o.tracks = it.tracks.map((t) => ({ ...t, file: "/media/" + encodeURIComponent(t.id) }));
     return o;
   });
 }
@@ -106,6 +118,11 @@ function createServer(lib) {
     if (!hostOk(req.headers.host)) return end(res, 403);
     if (req.method !== "GET" && req.method !== "HEAD") return end(res, 405);
     const url = req.url.split("?")[0];
+    if (url === "/") {
+      const page = await mobilePage();
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
+      return res.end(req.method === "HEAD" ? undefined : page);
+    }
     if (Object.hasOwn(STATIC, url)) return sendFile(req, res, STATIC[url], "no-cache");
 
     if (url === "/api/library") {

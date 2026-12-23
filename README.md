@@ -92,26 +92,32 @@ Com o radddio aberto, o que o [Nicotine+](https://nicotine-plus.org) terminar de
 
 Baixe apenas o que você tem o direito de baixar.
 
-## No celular (v1.4)
+## No celular (v1.6)
 
-Com o radddio aberto no PC, dá para ouvir a biblioteca no Android. O celular só ouve: adicionar e editar continua no PC.
+Com o radddio aberto no PC, o Android mostra a mesma interface do desktop. O celular só ouve: adicionar e editar continua no PC.
 
 1. Instale o [Tailscale](https://tailscale.com/download) no PC e no celular e entre com a mesma conta.
-2. No PC, rode (uma vez só; no Linux costuma pedir `sudo`):
+2. No PC, rode uma vez:
 
    ```bash
    sudo tailscale serve --bg 4747
    ```
 
-   Se for a primeira vez, ele mostra um link para ativar HTTPS na sua rede Tailscale.
-3. No Chrome do celular, abra o endereço `https://...ts.net` que o comando mostrou.
-4. Menu **⋮** → **Adicionar à tela inicial**.
+3. Instale o `radddio.apk` no celular e digite o endereço `….ts.net` que o comando mostrou.
 
 O PC precisa estar ligado, sem suspender, e com o radddio aberto. O servidor escuta só em `127.0.0.1` (porta 4747), então apenas seus aparelhos do Tailscale chegam nele. Não use `tailscale funnel`, que deixaria a biblioteca pública. Para outra porta, defina `RADDDIO_PORT`; `RADDDIO_PORT=0` desliga.
 
-### Offline (v1.5)
+### Offline
 
-Abra um álbum ou playlist e toque em **⭳ baixar**. O que foi baixado toca com o PC desligado e aparece na aba **baixados**. Deixe o app aberto na tela até o download terminar. Tocar em **✓ baixado** remove do celular. Limpar os dados do site no Chrome apaga os downloads.
+Abra um álbum ou playlist e toque em **⭳ baixar**. O que foi baixado toca com o PC desligado e aparece na aba **baixados**. Deixe o app aberto até o download terminar. Tocar em **✓ baixado** remove do celular. Desinstalar o app ou limpar os dados dele apaga os downloads.
+
+### Gerar o APK
+
+```bash
+sh android/build.sh   # os pacotes necessários estão no começo do script
+```
+
+A chave fica em `android/radddio.keystore` (fora do git). Guarde esse arquivo: sem ele, uma versão nova só instala depois de desinstalar a antiga.
 
 ## Como usar
 
